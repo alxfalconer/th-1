@@ -48,6 +48,14 @@
   .stage{position:fixed;left:50%;top:50%;width:calc(var(--sh) * 600 / 470);height:var(--sh);transform:translate(-50%,-50%);
     z-index:0;pointer-events:none;color:var(--win-ink);transition:opacity .8s ease}
   body.running .stage{opacity:0}
+  /* ── entering: on play the frame opens to fill the screen; everything around it softens away ── */
+  body.entering .stage{opacity:0;filter:blur(6px);transition:opacity .7s ease,filter .7s ease}
+  .intro.dissipate .ln,.intro.dissipate b{animation:dissipate .8s cubic-bezier(.4,0,.2,1) forwards;animation-delay:calc(var(--i,0) * 40ms)}
+  @keyframes dissipate{to{opacity:0;filter:blur(8px);letter-spacing:.12em}}
+  .portal{position:absolute;inset:0;background:#000;overflow:hidden;pointer-events:none}
+  .portal i{position:absolute;inset:-50%;background-image:var(--grain-tile);opacity:.07;animation:grain .6s steps(6) infinite}
+  @media (prefers-reduced-motion:reduce){.intro.dissipate .ln,.intro.dissipate b{animation:fadeOut .3s forwards}}
+  @keyframes fadeOut{to{opacity:0}}
   .stage svg{position:relative;display:block;width:100%;height:100%;overflow:visible}
   /* inside the frame: pure black with its own fine grain (frame = x 182 y 6, 236×452 of 600×470) */
   /* the title over the frame: as wide as it, stretched to 2.4× its height */
@@ -175,17 +183,17 @@
   .foot .switch{margin-left:auto}
   .foot .switch button{padding:6px 9px;font-size:9px}
   .panel-info{--w:338px}
-  .info{padding:4px var(--gutter) 16px;border-top:var(--hair) solid var(--rule)}
-  .info section{padding:10px 0;border-bottom:var(--hair) solid var(--rule)}
+  .info{padding:2px var(--gutter) 12px;border-top:var(--hair) solid var(--rule)}
+  .info section{padding:8px 0;border-bottom:var(--hair) solid var(--rule)}
   .info h3{margin:0 0 6px;font:500 10px var(--sans);color:var(--ink-2);letter-spacing:.04em}
-  .info p{margin:0 0 6px;font-size:11.5px;line-height:1.55;color:var(--ink-2)}
+  .info p{margin:0 0 5px;font-size:11px;line-height:1.45;color:var(--ink-2)}
   .info p:last-child{margin-bottom:0}
   .info b{font-weight:500;color:var(--ink)}
-  .info h4{margin:10px 0 4px;font:500 10px var(--sans);color:var(--ink-3);letter-spacing:.04em}
+  .info h4{margin:8px 0 2px;font:500 10px var(--sans);color:var(--ink-3);letter-spacing:.04em}
   .info .keys{list-style:none;margin:0;padding:0}
-  .info .keys li{display:grid;grid-template-columns:52% 1fr;gap:8px;padding:3px 0;font-size:11.5px;line-height:1.45;color:var(--ink)}
+  .info .keys li{display:grid;grid-template-columns:52% 1fr;gap:8px;padding:1px 0;font-size:11.5px;line-height:1.35;color:var(--ink)}
   .info .keys span{color:var(--ink-2)}
-  .info .credit{margin-top:12px;font-size:10px;color:var(--ink-3)}
+  .info .credit{margin-top:8px;font-size:10px;color:var(--ink-3)}
   .panel-blur{--w:380px}.panel-blur .core{grid-template-columns:1fr}
   .panel-blur .note{padding:10px var(--gutter) 14px;font-size:10px;line-height:1.6;color:var(--ink-3)}
 </style>
@@ -268,7 +276,7 @@
 </div>
 
 <div class="panel" id="p-echo" role="region" aria-label="retrocausal echo">
-  <div class="panel-head">retrocausal echo<span>measured quantum tap map</span></div>
+  <div class="panel-head">retrocausal echo<span>simulated quantum tap map</span></div>
   <div class="core" id="coreEcho"></div>
 </div>
 
@@ -310,9 +318,11 @@
         Louder means stronger, higher means wider, the waveform picks the rotation axis.</p>
       <p><b>Retrocausal Echo</b> is a multi-tap frame delay whose taps come from a quantum tap map (an OTOC response):
         each tap sets when, where and how strongly a past frame returns.</p></section>
-    <section><h3>honestly</h3>
-      <p>No quantum computer runs here. The blur is a classical simulation in your browser’s GPU, and the echo reads a fixed,
-        bundled tap map. Nothing leaves your device: hand tracking runs locally and the camera is never recorded or sent.</p></section>
+    <section><h3>under the hood</h3>
+      <p>Everything here runs on your device. The blur is a classical simulation on your GPU, and the echo reads a tap map
+        from a simulated quantum circuit. Nothing is recorded or sent.</p>
+      <p>With a quantum computer, the same effects can be made in post: record a performance, measure its circuits on real
+        hardware, then render the video from the results. Slower, but measured rather than simulated. This app doesn’t do that part.</p></section>
     <p class="credit">Inspired by Moth’s Atlas engines. Built by Alexander Falconer.</p>
   </div>
 </div>
@@ -368,14 +378,14 @@ const FADERS = {
   vibMax:   { label:'vibrato max depth', min:0,   max:2,     step:0.05, def:1,    fmt:v => v.toFixed(2) + ' st' },
   lowpass:  { label:'lowpass cutoff',    min:200, max:20000, log:true,  def:6000, fmt:v => v >= 1000 ? (v/1000).toFixed(1) + ' khz' : Math.round(v) + ' hz' },
   output:   { label:'output level',      min:0,   max:1,     step:0.01, def:0.7,  fmt:v => Math.round(v * 100) + '%' },
-  qblur:    { label:'blur strength',     min:0,   max:1,     step:0.01, def:0.7,  fmt:v => Math.round(v * 100) + '%' },
+  qblur:    { label:'blur strength',     min:0,   max:1,     step:0.01, def:1,    fmt:v => Math.round(v * 100) + '%' },
   musicLevel:   { label:'music level',   min:0,   max:1,   step:0.01, def:0.6,               fmt:v => Math.round(v * 100) + '%' },
   echoMaster:   { label:'master time',   min:0.1, max:4,   step:0.05, def:ECHO.master_s,      fmt:v => v.toFixed(2) + ' s' },
   echoDecay:    { label:'decay',         min:0,   max:1,   step:0.01, def:ECHO.decay,         fmt:v => v.toFixed(2) },
-  echoMix:      { label:'echo mix',      min:0,   max:1,   step:0.01, def:ECHO.mix,           fmt:v => Math.round(v * 100) + '%' },
+  echoMix:      { label:'echo mix',      min:0,   max:1,   step:0.01, def:0.6,               fmt:v => Math.round(v * 100) + '%' },
   echoWidth:    { label:'spatial width', min:0,   max:1,   step:0.01, def:ECHO.spatial_width, fmt:v => v.toFixed(2) },
-  echoDrift:    { label:'drift',         min:0,   max:1,   step:0.01, def:ECHO.drift,         fmt:v => v.toFixed(2) },
-  echoFeedback: { label:'feedback',      min:0,   max:1.2, step:0.01, def:ECHO.feedback,      fmt:v => v.toFixed(2) },
+  echoDrift:    { label:'drift',         min:0,   max:1,   step:0.01, def:1,                 fmt:v => v.toFixed(2) },
+  echoFeedback: { label:'feedback',      min:0,   max:1.2, step:0.01, def:1.2,               fmt:v => v.toFixed(2) },
   echoGrain:    { label:'grain',         min:1,   max:16,  step:1,    def:ECHO.grain_frames,  fmt:v => v + ' frames' },
 };
 const SWITCHES = {
@@ -385,7 +395,7 @@ const SWITCHES = {
   blur:       { label:'quantum blur',     opts:{ off:'off', on:'on' }, def:'off' },
   echo:       { label:'retrocausal echo', opts:{ off:'off', on:'on' }, def:'off' },
   echoDriftHands: { label:'drift from', opts:{ hands:'hand spacing', fader:'fader' }, def:'hands' },
-  echoPreset: { label:'tap map',          opts:{ 'echo-real':'echo-real', 'echo-complex':'echo-complex', slapback:'slapback' }, def:'echo-real' },
+  echoPreset: { label:'tap map',          opts:{ 'echo-real':'echo-real', 'echo-complex':'echo-complex', slapback:'slapback' }, def:'echo-complex' },
   echoMode:   { label:'negative taps',    opts:{ invert:'invert', negative:'negative', reverse:'reverse', phase:'phase' }, def:ECHO.mode },
 };
 const S = { skin:'aluminum' };
@@ -502,7 +512,7 @@ function shiftRange(by) {
 
 /* ── echo drift from hand spacing: palms close together = no drift, at the frame's edges = full drift ── */
 const DRIFT_NEAR = 0.15, DRIFT_FAR = 0.75, DRIFT_EVERY = 66;   // palm gap as a fraction of frame width; ms between retunes
-let driftSmooth = 0, driftAt = 0;
+let driftSmooth = S.echoDrift, driftAt = 0;   // starts from the default drift; hands take over once seen
 function driftFromHands(a, b, now) {
   const target = clamp01((Math.abs(palm(a).x - palm(b).x) - DRIFT_NEAR) / (DRIFT_FAR - DRIFT_NEAR)) ** 2;
   driftSmooth += (target - driftSmooth) * 0.25;                            // calm the tracking jitter
@@ -546,6 +556,7 @@ async function start() {
   $('bStart').textContent = 'stop';
   $('bStart').disabled = true;
   $('bGo').hidden = true;
+  enter();
   try {
     if (!window.isSecureContext) throw Object.assign(new Error(), { name:'Insecure' });
     say('requesting camera…');
@@ -573,6 +584,33 @@ async function start() {
   $('bStart').disabled = false;
 }
 
+// play: step into the frame. A black, grained layer starts exactly on the frame and opens to the whole window,
+// the directions dissipate line by line, then the layer fades to the live view. Restrained: ~1 s, no bounce.
+function enter() {
+  if (document.body.classList.contains('entering')) return;
+  document.body.classList.add('entering');
+  $('intro').classList.add('dissipate');
+  if (revealed) return;
+  // pure black + grain inside the display, under the signal line, until the first sound opens the image
+  const p = Object.assign(document.createElement('div'), { className:'portal', innerHTML:'<i></i>' });
+  $('cv').before(p);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = document.querySelector('.stage .void').getBoundingClientRect();
+  if (!r.width) return;
+  const W = innerWidth, H = innerHeight;
+  const from = `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px)`;   // opens out from the frame
+  p.animate([{ clipPath:from }, { clipPath:'inset(0px 0px 0px 0px)' }], { duration:1000, easing:'cubic-bezier(.65,0,.25,1)', fill:'forwards' });
+}
+function closePortal() {   // on the first sound: the black gives way as the image fades in
+  document.querySelectorAll('.portal').forEach(p => p.animate([{ opacity:1 }, { opacity:0 }], { duration:2800, easing:'ease', fill:'forwards' })
+    .finished.then(() => p.remove()));
+}
+function leave() {
+  document.body.classList.remove('entering');
+  document.querySelectorAll('.portal').forEach(p => p.remove());
+  if (!revealed) { $('intro').classList.remove('dissipate'); renderIntro(); }   // the directions come back (blurring in) if nothing has played yet
+}
+
 function stop(keepMsg) {
   running = false;
   document.body.classList.remove('running');
@@ -584,6 +622,7 @@ function stop(keepMsg) {
   ['lampCam','lampPitch','lampVol'].forEach(id => $(id).classList.remove('on'));
   $('bStart').textContent = 'play';
   $('bGo').hidden = false;
+  leave();
   if (!keepMsg) say('stopped. press play.');
   g.clearRect(0, 0, cv.width, cv.height);
   fx?.clear();
@@ -915,11 +954,13 @@ function renderIntro() {
 }
 
 // the first sound: the hands fade out, the image fades in (once per visit)
+const LOOP_FADE = 0.4, glCanvas = document.getElementById('gl'); let lastDim = 1;
 let revealed = false;
 function reveal() {
   revealed = true;
   if (source === 'video') clip.currentTime = 0;
   document.body.classList.add('revealed');
+  closePortal();
   $('intro').classList.add('gone');
 }
 
@@ -961,8 +1002,12 @@ function draw() {
     i ? g.lineTo(x, y) : g.moveTo(x, y);
   }
   g.strokeStyle = acc; g.lineWidth = 1.5; g.lineJoin = 'round'; g.stroke();
-  const useClip = source === 'video' && clip.readyState >= 2;
-  fx?.draw(useClip ? clip : video, !useClip, W, H, S.echo === 'on' && echoIR ? echoFilter : null);
+  // the video never falls back to the camera: while it seeks (on the first sound, at its loop) the last frame holds
+  const useClip = source === 'video';
+  if (!useClip || clip.readyState >= 2) fx?.draw(useClip ? clip : video, !useClip, W, H, S.echo === 'on' && echoIR ? echoFilter : null);
+  // fade through black over the loop point, so the jump from the end back to the start never shows
+  const fade = useClip && clip.duration > 2 ? Math.min(1, (clip.duration - clip.currentTime) / LOOP_FADE, clip.currentTime / LOOP_FADE) : 1;
+  if (fade !== lastDim) { lastDim = fade; glCanvas.style.filter = fade < 1 ? `brightness(${Math.max(0, fade).toFixed(3)})` : ''; }
 
   // readouts, ~10 hz
   if (performance.now() - tickRead < 100) return;

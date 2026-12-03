@@ -13,8 +13,8 @@ mirrored camera feed.
 The page arrives in sequence, each piece blurring into focus (about 1.6 s; a plain fade with reduced motion): the top bar, the frame, the hands, the signal line (drawn on left to right, a warp riding its front), the directions line by line, play, then the dock. It opens on a still diagram: two mapped hands either side of an upright hairline frame, a slow
 signal-coloured wave beneath them, with play below the frame and, under it, **video** and **music** buttons to load your own files. The directions for each hand sit
 to either side (laid out as you see yourself: your right hand on the right; they follow the pitch-hand
-setting). On play the diagram fades; the screen stays dark until the first sound, then the directions
-fade out and the video fades in from its beginning. Once per visit.
+setting). On play the directions dissipate line by line, the diagram blurs away and the black of the frame opens out to fill the window (about 1 s), as if stepping into it. It stays pure black with grain, just the signal line, until the first sound; then
+the video fades in from its beginning. Once per visit.
 
 ## Mapping
 
@@ -62,11 +62,11 @@ Esc or a click outside closes it.
 | vibrato max depth | depth reached at full pinch-open, in semitones (± around the pitch) | 1.00 st |
 | output level | gain after the limiter | 70% |
 | quantum blur | Quantum Blur on/off (also: pinch thumb + pinky) | off |
-| blur strength | how far the sound can push the Quantum Blur; 0% = the clean image always | 70% |
-| retrocausal echo | multi-tap frame delay whose taps come from a measured quantum OTOC tap map (`retrocausal-echo.js`, maps in `assets/`); runs before Quantum Blur, at 30 fps, up to 1280×720; also toggled by pinching thumb + ring | off |
-| tap map | echo-real, echo-complex, or slapback (echo-real's first 5 depths + its own settings) | echo-real |
+| blur strength | how far the sound can push the Quantum Blur; 0% = the clean image always | 100% |
+| retrocausal echo | multi-tap frame delay whose taps come from a quantum OTOC tap map from a simulated circuit (`retrocausal-echo.js`, maps in `assets/`); runs before Quantum Blur, at 30 fps, up to 1280×720; also toggled by pinching thumb + ring | off |
+| tap map | echo-real, echo-complex, or slapback (echo-real's first 5 depths + its own settings). The bundled maps come from a local exact simulation (the rc-vfx demo IRs), not a quantum measurement | echo-complex |
 | negative taps | invert, negative, reverse, phase (phase needs echo-complex) | invert |
-| master time / decay / echo mix / spatial width / drift / feedback / grain | the echo's timing, tail, wet/dry, site spread, displacement, loop gain and reverse-grain length | 2 s / 0.82 / 50% / 1 / 0 / 0 / 6 |
+| master time / decay / echo mix / spatial width / drift / feedback / grain | the echo's timing, tail, wet/dry, site spread, displacement, loop gain and reverse-grain length | 2 s / 0.82 / 60% / 1 / 1 / 1.2 / 6 |
 | drift from | hand spacing: the distance between your palms sets drift (together = 0, near the frame's edges = 1), and the drift fader shows it read-only; fader: set drift by hand | hand spacing |
 | aluminum / black | colourway | aluminum |
 
@@ -81,7 +81,7 @@ ignored.
   "settings": {
     "skin": "aluminum", "lowNote": 48, "highNote": 84, "glide": 40,
     "vibRate": 5.5, "vibMax": 1, "lowpass": 6000, "output": 0.7,
-    "qblur": 0.7, "pitchHand": "left", "waveform": "sine"
+    "qblur": 1, "pitchHand": "left", "waveform": "sine"
   }
 }
 ```
