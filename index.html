@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="en" data-skin="aluminum">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TH–1 — hand-tracked theremin</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231E1E1E'/%3E%3Cpath d='M2 8 Q5 2 8 8 T14 8' fill='none' stroke='%23DCF900' stroke-width='1.6'/%3E%3C/svg%3E">
+<style>
+  /* ── suite tokens (subset of te-tokens.css, inlined) ── */
+  :root{
+    --u:4px;--hair:1px;--r-key:3px;--r-body:10px;--gutter:16px;
+    --win:#0E0F0E;--win-ink:#F2F2EE;--win-dim:#6E6F68;--win-edge:#000;--win-accent:#DCF900;
+    --sans:"Helvetica Neue",Helvetica,Inter,-apple-system,"Segoe UI",Arial,sans-serif;
+  }
+  :root,[data-skin="aluminum"]{
+    --page:#F4F4F4;--body:#B2B2B0;--body-hi:#C4C4C2;--rule:#9A9A98;--edge:rgba(255,255,255,.42);
+    --key:#D6D6D4;--key-lo:#C6C6C4;--key-edge:#9A9A98;
+    --ink:#1A1A1A;--ink-2:#56565A;--ink-3:#7E7E80;--slot:#8E8E8C;--lamp-off:#96969A;
+    --accent:#556100;--accent-deep:#3E4600;
+  }
+  [data-skin="black"]{
+    --page:#0A0A0A;--body:#1E1E1E;--body-hi:#2A2A2A;--rule:#333;--edge:rgba(255,255,255,.06);
+    --key:#303030;--key-lo:#282828;--key-edge:#0E0E0E;
+    --ink:#E8E8E6;--ink-2:#9A9A98;--ink-3:#6E6E6C;--slot:#0E0E0E;--lamp-off:#4A4A48;
+    --accent:#DCF900;--accent-deep:#B4CE00;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--win);height:100%;overflow:hidden}
+  body{color:var(--ink);font:12px/1.4 var(--sans);-webkit-font-smoothing:antialiased}
+
+  /* ── display: fills the window ── */
+  .well{position:fixed;inset:0;overflow:hidden;background-color:var(--win);
+    background-image:repeating-linear-gradient(rgba(255,255,255,.018) 0 1px,transparent 1px 4px)}   /* extremely faint scan lines */
+  .well video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);filter:grayscale(1) brightness(.4);opacity:0}
+  .well video.plain{opacity:1}   /* fallback when WebGL is unavailable: unbent image */
+  .well #clip{transform:none;filter:brightness(.75)}
+  body:not(.running) #gl{visibility:hidden}
+  #gl{opacity:0;transition:opacity 2.8s ease}
+  body.revealed #gl{opacity:1}   /* the image fades in on the first sound */
+
+  /* ── intro: the directions for each hand, until the first sound ── */
+  :root{--sh:min(46vh,460px,36vw);--lift:35}   /* intro stage height (the stage is 600×470 in its own units); how far the title, frame and buttons sit above their centred place, in stage units. The hands and wave stay put. */
+  .intro{position:fixed;inset:0;z-index:0;pointer-events:none;transition:opacity 1.6s ease}
+  .intro.gone{opacity:0}
+  .hands{position:absolute;top:50%;width:min(24vw,280px);margin:0;text-align:center;transform:translate(-50%,-50%)}
+  .hands:first-child{left:16vw}.hands:last-child{left:84vw}
+  /* the stage: two mapped hands either side of an upright hairline frame, a signal wave beneath them, play inside */
+  .stage{position:fixed;left:50%;top:50%;width:calc(var(--sh) * 600 / 470);height:var(--sh);transform:translate(-50%,-50%);
+    z-index:0;pointer-events:none;color:var(--win-ink);transition:opacity .8s ease}
+  body.running .stage{opacity:0}
+  .stage svg{position:relative;display:block;width:100%;height:100%;overflow:visible}
+  /* inside the frame: pure black with its own fine grain (frame = x 182 y 6, 236×452 of 600×470) */
+  /* the title over the frame: as wide as it, stretched to 2.4× its height */
+  .stage .title{font:400 19px var(--sans);fill:currentColor;text-anchor:middle}
+  .stage .void{position:absolute;left:calc(182 / 600 * 100%);top:calc((6 - var(--lift)) / 470 * 100%);width:calc(236 / 600 * 100%);height:calc(452 / 470 * 100%);
+    background:#000;overflow:hidden}
+  .stage .void i{position:absolute;inset:-50%;background-image:var(--grain-tile);opacity:.07;animation:grain .6s steps(6) infinite}
+  @media (prefers-reduced-motion:reduce){.stage .void i{animation:none}}
+  .stage .frame{fill:none;stroke:rgba(255,255,255,.13);stroke-width:1;vector-effect:non-scaling-stroke}
+  .stage .bones{fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;opacity:.2;vector-effect:non-scaling-stroke}
+  .stage .joints{fill:currentColor;opacity:.9}
+  .stage .wave{fill:none;stroke:var(--win-accent);stroke-width:.75;vector-effect:non-scaling-stroke;animation:wave 6s linear infinite}
+  @keyframes wave{to{transform:translateX(-120px)}}
+
+  /* ── page-load entrance: each .in element blurs into focus at its own delay (--d, plus --i steps of --step) ── */
+  @keyframes blurIn{from{opacity:0;filter:blur(10px);translate:0 6px}}
+  .in{animation:blurIn .7s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(var(--d,0s) + var(--i,0) * var(--step,70ms))}
+  .in.slow{animation-duration:.9s}
+  @keyframes fadeIn{from{opacity:0}}
+  @media (prefers-reduced-motion:reduce){.in{animation-name:fadeIn;animation-duration:.3s}}
+  @media (prefers-reduced-motion:reduce){.stage .wave{animation:none}}
+  .hands figcaption{display:inline-block;text-align:left;font:11px/1.8 var(--sans);letter-spacing:.02em;color:var(--win-ink);opacity:.72}
+  .hands figcaption b{display:block;margin-bottom:4px;font-weight:400;font-size:9.5px;letter-spacing:.18em;color:var(--win-dim)}
+  .hands figcaption i{display:block;font-style:normal;color:var(--win-dim)}
+  .hands figcaption .ln{display:block}
+  .well canvas{position:absolute;inset:0;width:100%;height:100%}
+  /* film grain over the camera only; the trace draws above it */
+  .grain{position:absolute;inset:-50%;background-image:var(--grain-tile);opacity:.16;mix-blend-mode:overlay;pointer-events:none;
+    animation:grain .6s steps(6) infinite}
+  @keyframes grain{
+    0%{transform:translate(0,0)}17%{transform:translate(-6%,4%)}33%{transform:translate(5%,-7%)}
+    50%{transform:translate(-3%,8%)}67%{transform:translate(8%,2%)}83%{transform:translate(-8%,-4%)}100%{transform:translate(0,0)}}
+  @media (prefers-reduced-motion:reduce){.grain{animation:none}}
+
+  /* ── heads-up overlay ── */
+  .hud{position:fixed;inset:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px calc(var(--u)*5);padding:14px 18px 28px;
+    color:var(--win-ink);background:linear-gradient(rgba(0,0,0,.5),transparent);pointer-events:none;z-index:1}
+  .maker{display:flex;color:var(--win-ink);padding-right:calc(var(--u)*3);border-right:var(--hair) solid rgba(255,255,255,.2);pointer-events:auto}
+  .maker img{height:22px;width:auto;display:block}
+  .mark{font-size:14px;letter-spacing:.01em}
+  .lamps{display:flex;gap:calc(var(--u)*3)}
+  .lamps span{display:flex;align-items:center;gap:6px;font-size:9px;letter-spacing:.1em;color:var(--win-dim)}
+  .lamp{width:7px;height:7px;border-radius:50%;background:#3A3B38;box-shadow:inset 0 1px 1px rgba(0,0,0,.3);transition:background .5s}
+  .lamp.on{background:var(--win-accent);box-shadow:0 0 6px color-mix(in srgb,var(--win-accent) 55%,transparent);transition:none}
+  .read{display:flex;flex-wrap:wrap;gap:6px calc(var(--u)*5);align-items:baseline;margin-left:auto;font-family:var(--sans)}
+  .read span{font-size:9px;letter-spacing:.12em;color:var(--win-dim);margin-right:6px}
+  .read b{font-weight:400;font-size:12px;font-variant-numeric:tabular-nums}
+  .read .fps b{font-size:10px;color:var(--win-dim)}
+  .prompt{position:fixed;inset:64px 0 auto;display:flex;justify-content:center;padding:0 var(--gutter);text-align:center;
+    font-family:var(--sans);font-size:11px;color:var(--win-dim);letter-spacing:.04em;pointer-events:none;z-index:1}
+  .prompt.err{color:var(--win-ink)}
+  .toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-160%);z-index:1;pointer-events:none;
+    font:13px var(--sans);letter-spacing:.08em;color:var(--win-accent);opacity:0;transition:opacity .6s}
+  .toast.show{opacity:1;transition:none}
+  /* play: directly below the frame (its bottom is 458 of 470 stage units), as wide as it (236 of 470) */
+  .launch{position:fixed;left:50%;top:calc(50% + var(--sh) * ((458 - var(--lift)) / 470 - .5) + 12px);width:calc(var(--sh) * 236 / 470);transform:translateX(-50%);z-index:1;
+    display:flex;flex-direction:column;gap:8px}
+  .go{width:100%;font:11px var(--sans);letter-spacing:.14em;
+    color:#000;background:#fff;border:0;border-radius:var(--r-key);padding:12px 26px;cursor:pointer;transition:background .15s}
+  .go:hover{background:var(--win-accent)}
+  .go:focus-visible{outline:2px solid var(--win-accent);outline-offset:3px}
+  .go[hidden],.go[hidden] + .loads{display:none}
+  /* under play: load your own video or music (stroke buttons, upload icon) */
+  .loads{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .loads button{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;padding:10px 8px;font:10.5px var(--sans);letter-spacing:.08em;
+    color:var(--win-ink);background:transparent;border:var(--hair) solid rgba(255,255,255,.3);border-radius:var(--r-key);cursor:pointer;
+    transition:border-color .15s,color .15s}
+  .loads button:hover{border-color:var(--win-accent);color:var(--win-accent)}
+  .loads button:focus-visible{outline:2px solid var(--win-accent);outline-offset:3px}
+  .loads svg{flex:none;width:13px;height:13px}
+  .loads span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* ── control panels: a dock of icons, bottom centre; each opens one panel ── */
+  .dock{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:3;display:flex;gap:10px}
+  .fab{width:42px;height:42px;border-radius:50%;padding:0;
+    display:grid;place-items:center;cursor:pointer;color:var(--win-ink);background:rgba(20,20,20,.55);
+    border:var(--hair) solid rgba(255,255,255,.18);backdrop-filter:blur(8px);transition:border-color .2s,color .2s}
+  .fab:hover,.fab[aria-expanded="true"]{border-color:var(--win-accent);color:var(--win-accent)}
+  .fab:focus-visible{outline:2px solid var(--win-accent);outline-offset:3px}
+  .fab svg{width:18px;height:18px}
+  .fab{position:relative}
+  .fab::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 10px);transform:translate(-50%,4px);white-space:nowrap;
+    padding:5px 9px;border-radius:var(--r-key);background:rgba(20,20,20,.8);backdrop-filter:blur(8px);border:var(--hair) solid rgba(255,255,255,.14);
+    font:10px var(--sans);letter-spacing:.04em;color:var(--win-ink);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s}
+  .fab:hover::after,.fab:focus-visible::after{opacity:1;transform:translate(-50%,0);transition-delay:.25s}
+  .fab[aria-expanded="true"]::after{opacity:0;transition-delay:0s}
+  .dock-hint{position:fixed;left:calc(50% + 146px);bottom:31px;z-index:3;max-width:calc(50% - 162px);font-size:10px;color:var(--win-dim);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+  .panel{position:fixed;left:50%;bottom:72px;z-index:2;width:min(var(--w,940px),calc(100vw - 32px));max-height:calc(100dvh - 150px);overflow:auto;
+    background:var(--body);border-radius:var(--r-body);
+    box-shadow:inset 0 var(--hair) 0 var(--edge),0 1px 2px rgba(0,0,0,.16),0 20px 44px -12px rgba(0,0,0,.6);
+    opacity:0;visibility:hidden;transform:translate(-50%,10px);transition:opacity .18s,transform .18s,visibility 0s .18s}
+  .panel:not(.open){pointer-events:none}   /* a closing panel stops catching clicks at once, not after its fade */
+  .panel.open{opacity:1;visibility:visible;transform:translate(-50%,0);transition:opacity .18s,transform .18s}
+  .panel-head{display:flex;align-items:baseline;justify-content:space-between;padding:10px var(--gutter);font-size:10px;color:var(--ink-2)}
+  .panel-head span{font-family:var(--sans);font-size:9px;color:var(--ink-3);letter-spacing:.04em}
+
+  /* ── controls ── */
+  .core{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--hair);background:var(--rule);border-top:var(--hair) solid var(--rule)}
+  @media (max-width:560px){.core{grid-template-columns:1fr}}
+  .ctl{background:var(--body);padding:12px var(--gutter) 14px}
+  .ctl:last-child:nth-child(3n+1){grid-column:1/-1}
+  .ctl:last-child:nth-child(3n+2){grid-column:span 2}
+  .ctl label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px;font-size:10px;color:var(--ink-2)}
+  .ctl label b{font-family:var(--sans);font-size:11px;font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;cursor:pointer;display:block}
+  input[type=range]:disabled{opacity:.5;cursor:default}
+  input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:2px;background:var(--slot);box-shadow:inset 0 1px 2px rgba(0,0,0,.45)}
+  input[type=range]::-moz-range-track{height:5px;border-radius:2px;background:var(--slot);box-shadow:inset 0 1px 2px rgba(0,0,0,.45)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:21px;margin-top:-8px;border-radius:2px;
+    background:var(--key);border:var(--hair) solid var(--key-edge);box-shadow:0 1px 2px rgba(0,0,0,.28)}
+  input[type=range]::-moz-range-thumb{width:13px;height:21px;border-radius:2px;background:var(--key);border:var(--hair) solid var(--key-edge)}
+  input[type=range]:focus-visible::-webkit-slider-thumb{border-color:var(--accent)}
+  .switch{display:flex;border:var(--hair) solid var(--key-edge);border-radius:var(--r-key);overflow:hidden}
+  .switch button{flex:1;font:10px var(--sans);letter-spacing:.02em;padding:7px 4px;cursor:pointer;border:0;
+    border-right:var(--hair) solid var(--key-edge);background:var(--key);color:var(--ink-2)}
+  .switch button:last-child{border-right:0}
+  .switch button[aria-pressed="true"]{background:var(--slot);color:var(--win-ink);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)}
+  .key{font:10px var(--sans);letter-spacing:.02em;color:var(--ink);background:var(--key);border:var(--hair) solid var(--key-edge);
+    border-radius:var(--r-key);padding:9px 12px;cursor:pointer;box-shadow:0 1px 1px rgba(0,0,0,.16)}
+  .key:hover{background:var(--body-hi)}
+  .key:active{background:var(--key-lo);box-shadow:inset 0 1px 3px rgba(0,0,0,.32)}
+  .key:focus-visible,.switch button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px var(--gutter);border-top:var(--hair) solid var(--rule)}
+  .foot .switch{margin-left:auto}
+  .foot .switch button{padding:6px 9px;font-size:9px}
+  .panel-info{--w:338px}
+  .info{padding:4px var(--gutter) 16px;border-top:var(--hair) solid var(--rule)}
+  .info section{padding:10px 0;border-bottom:var(--hair) solid var(--rule)}
+  .info h3{margin:0 0 6px;font:500 10px var(--sans);color:var(--ink-2);letter-spacing:.04em}
+  .info p{margin:0 0 6px;font-size:11.5px;line-height:1.55;color:var(--ink-2)}
+  .info p:last-child{margin-bottom:0}
+  .info b{font-weight:500;color:var(--ink)}
+  .info h4{margin:10px 0 4px;font:500 10px var(--sans);color:var(--ink-3);letter-spacing:.04em}
+  .info .keys{list-style:none;margin:0;padding:0}
+  .info .keys li{display:grid;grid-template-columns:52% 1fr;gap:8px;padding:3px 0;font-size:11.5px;line-height:1.45;color:var(--ink)}
+  .info .keys span{color:var(--ink-2)}
+  .info .credit{margin-top:12px;font-size:10px;color:var(--ink-3)}
+  .panel-blur{--w:380px}.panel-blur .core{grid-template-columns:1fr}
+  .panel-blur .note{padding:10px var(--gutter) 14px;font-size:10px;line-height:1.6;color:var(--ink-3)}
+</style>
+</head>
+<body>
+
+<div class="well">
+  <video id="video" playsinline muted></video>
+  <video id="clip" playsinline muted loop autoplay src="assets/redhook-fireworks.mp4"></video>
+  <audio id="music" loop></audio>
+  <canvas id="gl"></canvas>
+  <div class="grain" aria-hidden="true"></div>
+  <canvas id="cv"></canvas>
+</div>
+
+<div class="hud">
+    <a class="maker in" style="--d:.1s" href="https://mothquantum.com" target="_blank" rel="noopener" aria-label="Moth Quantum">
+      <img src="assets/logo-hands.png" alt="" width="202" height="294">
+    </a>
+    <div class="mark in" style="--d:.16s">TH&#8211;1</div>
+    <div class="lamps">
+      <span class="in" style="--d:.22s;--i:0;--step:60ms"><i class="lamp" id="lampCam"></i>camera</span>
+      <span class="in" style="--d:.22s;--i:1;--step:60ms"><i class="lamp" id="lampPitch"></i>pitch hand</span>
+      <span class="in" style="--d:.22s;--i:2;--step:60ms"><i class="lamp" id="lampVol"></i>volume hand</span>
+    </div>
+    <div class="read">
+      <div class="in" style="--d:.4s;--i:0;--step:60ms"><span>frequency</span><b id="rFreq">—</b></div>
+      <div class="in" style="--d:.4s;--i:1;--step:60ms"><span>volume</span><b id="rVol">—</b></div>
+      <div class="in" style="--d:.4s;--i:2;--step:60ms"><span>vibrato</span><b id="rVib">—</b></div>
+      <div class="fps in" style="--d:.4s;--i:3;--step:60ms"><span>tracking</span><b id="rTrack">—</b> <span>render</span><b id="rDraw">—</b></div>
+    </div>
+</div>
+<div class="stage" id="stage" aria-hidden="true"></div>
+<div class="intro" id="intro" aria-label="how to play"></div>
+<div class="prompt" id="prompt"></div>
+<div class="toast" id="toast" aria-live="polite"></div>
+<div class="launch">
+  <button class="go in" id="bGo" style="--d:1.05s">play</button>
+  <div class="loads">
+    <button class="in" id="bVideo2" style="--d:1.12s" title="load your own video"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9.5V2M4 5l3-3 3 3M2 9.5v2.5h10V9.5"/></svg><span>video</span></button>
+    <button class="in" id="bMusic2" style="--d:1.17s" title="load music to play over"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9.5V2M4 5l3-3 3 3M2 9.5v2.5h10V9.5"/></svg><span>music</span></button>
+  </div>
+</div>
+
+<nav class="dock" aria-label="controls">
+  <button class="fab in" style="--d:1.15s;--i:0;--step:50ms" data-panel="p-theremin" data-tip="theremin" aria-label="theremin" aria-expanded="false" aria-controls="p-theremin">
+    <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 9c2-5.5 3.5-5.5 5 0s3 5.5 5 0 3-5.5 5 0"/></svg>
+  </button>
+  <button class="fab in" style="--d:1.15s;--i:1;--step:50ms" data-panel="p-blur" data-tip="quantum blur" aria-label="quantum blur" aria-expanded="false" aria-controls="p-blur">
+    <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="1.6" fill="currentColor"/><circle cx="9" cy="9" r="4.4" opacity=".7"/><circle cx="9" cy="9" r="7.4" opacity=".4"/></svg>
+  </button>
+  <button class="fab in" style="--d:1.15s;--i:2;--step:50ms" data-panel="p-echo" data-tip="retrocausal echo" aria-label="retrocausal echo" aria-expanded="false" aria-controls="p-echo">
+    <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5.5" width="8" height="8" rx="1.5"/><rect x="5" y="3.5" width="8" height="8" rx="1.5" opacity=".6"/><rect x="8" y="1.5" width="8" height="8" rx="1.5" opacity=".3"/></svg>
+  </button>
+  <button class="fab in" style="--d:1.15s;--i:3;--step:50ms" data-panel="p-media" data-tip="media input" aria-label="media input" aria-expanded="false" aria-controls="p-media">
+    <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3.5" width="15" height="11" rx="2"/><path d="M7.5 6.6v4.8l4-2.4z" fill="currentColor"/></svg>
+  </button>
+  <button class="fab in" style="--d:1.15s;--i:4;--step:50ms" data-panel="p-info" data-tip="about" aria-label="about" aria-expanded="false" aria-controls="p-info">
+    <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="7.4"/><path d="M9 8.2v4.6"/><circle cx="9" cy="5.6" r=".5" fill="currentColor"/></svg>
+  </button>
+</nav>
+<div class="dock-hint" id="hint" aria-live="polite"></div>
+
+<div class="panel" id="p-theremin" role="region" aria-label="theremin">
+  <div class="panel-head">theremin<span>hand-tracked theremin · build <span id="build"></span></span></div>
+  <div class="core" id="core"></div>
+  <div class="foot">
+    <button class="key" id="bStart">play</button>
+    <button class="key" id="bExport">export preset</button>
+    <button class="key" id="bImport">import preset</button>
+    <input type="file" id="fImport" accept="application/json,.json" hidden>
+    <div class="switch" id="skin"></div>
+  </div>
+</div>
+
+<div class="panel panel-blur" id="p-blur" role="region" aria-label="quantum blur">
+  <div class="panel-head">quantum blur<span>live Moth Quantum Blur</span></div>
+  <div class="core" id="coreBlur"></div>
+  <div class="note">volume sets strength, pitch sets reach, vibrato pulses it. sine and tri spread evenly (RX); saw and square keep edges (RY).</div>
+</div>
+
+<div class="panel" id="p-echo" role="region" aria-label="retrocausal echo">
+  <div class="panel-head">retrocausal echo<span>measured quantum tap map</span></div>
+  <div class="core" id="coreEcho"></div>
+</div>
+
+<div class="panel" id="p-media" role="region" aria-label="media input">
+  <div class="panel-head">media input<span>what you play over, and music</span></div>
+  <div class="core" id="coreMedia"></div>
+  <div class="foot">
+    <button class="key" id="bVideo">load video</button>
+    <button class="key" id="bMusic">load music</button>
+    <input type="file" id="fVideo" accept="video/*" hidden>
+    <input type="file" id="fMusic" accept="audio/*" hidden>
+  </div>
+</div>
+
+<div class="panel panel-info" id="p-info" role="region" aria-label="about">
+  <div class="panel-head">about<span>TH–1</span></div>
+  <div class="info">
+    <section><h3>play</h3>
+      <p>Press play, then raise both hands.</p>
+      <h4 id="infoPitch">pitch hand · right</h4>
+      <ul class="keys">
+        <li><span>move sideways</span>change the note</li>
+        <li><span>open thumb + index</span>vibrato</li>
+      </ul>
+      <h4 id="infoVol">volume hand · left</h4>
+      <ul class="keys">
+        <li><span>raise / lower</span>louder / softer</li>
+        <li><span>pinch thumb + index</span>octave up</li>
+        <li><span>pinch thumb + middle</span>octave down</li>
+      </ul>
+      <h4>effects, live</h4>
+      <ul class="keys">
+        <li><span>pinch thumb + ring</span>echo on / off</li>
+        <li><span>pinch thumb + pinky</span>blur on / off</li>
+        <li><span>hands apart / together</span>more / less echo drift</li>
+      </ul></section>
+    <section><h3>effects</h3>
+      <p><b>Quantum Blur</b> encodes the image as a 17-qubit state and rotates each qubit; the sound sets how far.
+        Louder means stronger, higher means wider, the waveform picks the rotation axis.</p>
+      <p><b>Retrocausal Echo</b> is a multi-tap frame delay whose taps come from a quantum tap map (an OTOC response):
+        each tap sets when, where and how strongly a past frame returns.</p></section>
+    <section><h3>honestly</h3>
+      <p>No quantum computer runs here. The blur is a classical simulation in your browser’s GPU, and the echo reads a fixed,
+        bundled tap map. Nothing leaves your device: hand tracking runs locally and the camera is never recorded or sent.</p></section>
+    <p class="credit">Inspired by Moth’s Atlas engines. Built by Alexander Falconer.</p>
+  </div>
+</div>
+
+<script type="module">
+import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.0.0/vision_bundle.mjs';
+import { createEcho, loadPreset, PRESETS, DEFAULTS as ECHO } from './retrocausal-echo.js';
+
+const VERSION = '0.1.0';
+const WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.0.0/wasm';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const MARGIN = 0.1;        // frame edge excluded from mapping
+const HAND_FADE = 0.05;    // s, time constant → ~150 ms fade
+const VOICE_MAX = 0.5;     // oscillator peak before limiter
+const $ = id => document.getElementById(id);
+$('build').textContent = VERSION;
+
+/* ── film grain: one random tile, shifted by CSS each step ── */
+{
+  const n = 256, c = Object.assign(document.createElement('canvas'), { width:n, height:n });
+  const x = c.getContext('2d'), img = x.createImageData(n, n);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.random() * 255;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  document.documentElement.style.setProperty('--grain-tile', `url(${c.toDataURL()})`);
+}
+
+/* ── control panels: one icon each in the dock, one open at a time ── */
+const fabs = [...document.querySelectorAll('.dock .fab')];
+function panel(id) {                    // id of the panel to open, or null to close all
+  fabs.forEach(b => {
+    const on = b.dataset.panel === id;
+    b.setAttribute('aria-expanded', on);
+    $(b.dataset.panel).classList.toggle('open', on);
+  });
+}
+fabs.forEach(b => b.onclick = () => panel(b.getAttribute('aria-expanded') === 'true' ? null : b.dataset.panel));
+addEventListener('keydown', e => e.key === 'Escape' && panel(null));
+addEventListener('pointerdown', e => {
+  if (!e.target.closest('.panel, .dock')) panel(null);
+});
+
+/* ── settings ── */
+const NOTES = ['c','c#','d','d#','e','f','f#','g','g#','a','a#','b'];
+const noteName = m => NOTES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+const FADERS = {
+  lowNote:  { label:'low note',          min:24,  max:95,    step:1,    def:48,   fmt:noteName },
+  highNote: { label:'high note',         min:25,  max:96,    step:1,    def:84,   fmt:noteName },
+  glide:    { label:'glide',             min:5,   max:400,   step:1,    def:40,   fmt:v => v + ' ms' },
+  vibRate:  { label:'vibrato rate',      min:1,   max:12,    step:0.1,  def:5.5,  fmt:v => v.toFixed(1) + ' hz' },
+  vibMax:   { label:'vibrato max depth', min:0,   max:2,     step:0.05, def:1,    fmt:v => v.toFixed(2) + ' st' },
+  lowpass:  { label:'lowpass cutoff',    min:200, max:20000, log:true,  def:6000, fmt:v => v >= 1000 ? (v/1000).toFixed(1) + ' khz' : Math.round(v) + ' hz' },
+  output:   { label:'output level',      min:0,   max:1,     step:0.01, def:0.7,  fmt:v => Math.round(v * 100) + '%' },
+  qblur:    { label:'blur strength',     min:0,   max:1,     step:0.01, def:0.7,  fmt:v => Math.round(v * 100) + '%' },
+  musicLevel:   { label:'music level',   min:0,   max:1,   step:0.01, def:0.6,               fmt:v => Math.round(v * 100) + '%' },
+  echoMaster:   { label:'master time',   min:0.1, max:4,   step:0.05, def:ECHO.master_s,      fmt:v => v.toFixed(2) + ' s' },
+  echoDecay:    { label:'decay',         min:0,   max:1,   step:0.01, def:ECHO.decay,         fmt:v => v.toFixed(2) },
+  echoMix:      { label:'echo mix',      min:0,   max:1,   step:0.01, def:ECHO.mix,           fmt:v => Math.round(v * 100) + '%' },
+  echoWidth:    { label:'spatial width', min:0,   max:1,   step:0.01, def:ECHO.spatial_width, fmt:v => v.toFixed(2) },
+  echoDrift:    { label:'drift',         min:0,   max:1,   step:0.01, def:ECHO.drift,         fmt:v => v.toFixed(2) },
+  echoFeedback: { label:'feedback',      min:0,   max:1.2, step:0.01, def:ECHO.feedback,      fmt:v => v.toFixed(2) },
+  echoGrain:    { label:'grain',         min:1,   max:16,  step:1,    def:ECHO.grain_frames,  fmt:v => v + ' frames' },
+};
+const SWITCHES = {
+  pitchHand: { label:'pitch hand', opts:{ left:'left', right:'right' }, def:'left' },
+  waveform:  { label:'waveform',   opts:{ sine:'sine', triangle:'tri', sawtooth:'saw', square:'square' }, def:'sine' },
+  music:      { label:'music',      opts:{ on:'on', off:'off' }, def:'on' },
+  blur:       { label:'quantum blur',     opts:{ off:'off', on:'on' }, def:'off' },
+  echo:       { label:'retrocausal echo', opts:{ off:'off', on:'on' }, def:'off' },
+  echoDriftHands: { label:'drift from', opts:{ hands:'hand spacing', fader:'fader' }, def:'hands' },
+  echoPreset: { label:'tap map',          opts:{ 'echo-real':'echo-real', 'echo-complex':'echo-complex', slapback:'slapback' }, def:'echo-real' },
+  echoMode:   { label:'negative taps',    opts:{ invert:'invert', negative:'negative', reverse:'reverse', phase:'phase' }, def:ECHO.mode },
+};
+const S = { skin:'aluminum' };
+let blurAmt = 0;   // eases toward 1 when blur is on, 0 when off
+for (const k in FADERS) S[k] = FADERS[k].def;
+for (const k in SWITCHES) S[k] = SWITCHES[k].def;
+
+/* ── audio module (phase 2 reads TH1.audio) ── */
+function createAudio() {
+  const ctx = new AudioContext({ latencyHint:'interactive' });
+  const osc = ctx.createOscillator();
+  const lfo = ctx.createOscillator();
+  const vibDepth = ctx.createGain();            // cents
+  const lp = ctx.createBiquadFilter();
+  const vol = ctx.createGain();                 // volume hand
+  const gate = ctx.createGain();                // hands present
+  const limiter = ctx.createDynamicsCompressor();
+  const analyser = ctx.createAnalyser();
+  const out = ctx.createGain();
+
+  lp.type = 'lowpass'; lp.Q.value = 0.5;
+  vol.gain.value = gate.gain.value = vibDepth.gain.value = 0;
+  limiter.threshold.value = -6; limiter.knee.value = 0; limiter.ratio.value = 20;
+  limiter.attack.value = 0.002; limiter.release.value = 0.1;
+  analyser.fftSize = 2048;
+
+  lfo.connect(vibDepth).connect(osc.detune);
+  osc.connect(lp).connect(vol).connect(gate).connect(limiter).connect(analyser).connect(out).connect(ctx.destination);
+  osc.start(); lfo.start();
+
+  let present = false;
+  const glide = (p, v, tau) => p.setTargetAtTime(v, ctx.currentTime, tau);
+  return {
+    ctx, analyser,
+    get pitch()   { return osc.frequency.value; },                      // hz
+    get volume()  { return vol.gain.value / VOICE_MAX * gate.gain.value; }, // 0–1
+    get vibrato() { return { rate: lfo.frequency.value, depth: vibDepth.gain.value / 100 }; }, // hz, semitones
+    play({ hz, gain, vib }, tau) {
+      if (!present) osc.frequency.setValueAtTime(hz, ctx.currentTime); // no slide on re-entry
+      glide(osc.frequency, hz, tau);
+      glide(vol.gain, gain * VOICE_MAX, tau);
+      glide(vibDepth.gain, vib * 100, tau);
+    },
+    setPresent(on) {
+      if (on === present) return;
+      present = on;
+      glide(gate.gain, on ? 1 : 0, HAND_FADE);
+    },
+    apply(s) {
+      osc.type = s.waveform;
+      glide(lfo.frequency, s.vibRate, 0.02);
+      glide(lp.frequency, s.lowpass, 0.02);
+      glide(out.gain, s.output, 0.02);
+    },
+    close() { return ctx.close(); },
+  };
+}
+
+/* ── hand mapping ── */
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const span = v => clamp01((v - MARGIN) / (1 - 2 * MARGIN));
+const palm = lm => [0, 5, 9, 17].reduce((p, i) => ({ x: p.x + lm[i].x / 4, y: p.y + lm[i].y / 4 }), { x:0, y:0 });
+const midiToHz = m => 440 * 2 ** ((m - 69) / 12);
+
+// raw (unmirrored) frame. MediaPipe's handedness label names the user's own hand here ("Left" = your left).
+// If both hands get the same label, sort by position: your right hand sits at smaller raw x.
+function sortHands(res) {
+  const hands = res.landmarks.map((lm, i) => ({ lm, side: res.handedness[i][0].categoryName === 'Left' ? 'left' : 'right' }));
+  if (hands.length === 2 && hands[0].side === hands[1].side) {
+    hands.sort((a, b) => palm(b.lm).x - palm(a.lm).x);
+    hands[0].side = 'left'; hands[1].side = 'right';
+  }
+  return Object.fromEntries(hands.map(h => [h.side, h.lm]));
+}
+
+// fingertip a ↔ b distance ÷ hand size (wrist ↔ middle knuckle), in pixels so aspect doesn't skew it
+function gap(lm, a, b, vw, vh) {
+  const d = (i, j) => Math.hypot((lm[i].x - lm[j].x) * vw, (lm[i].y - lm[j].y) * vh);
+  return d(a, b) / d(0, 9);
+}
+
+function map(pitchLm, volLm, vw, vh) {
+  const lo = Math.min(S.lowNote, S.highNote), hi = Math.max(S.lowNote, S.highNote);
+  const midi = lo + span(1 - palm(pitchLm).x) * (hi - lo);
+  const gain = span(1 - palm(volLm).y) ** 2;
+  const vib = clamp01((gap(pitchLm, 4, 8, vw, vh) - 0.3) / 0.7) * S.vibMax;   // pinch / hand size
+  return { hz: midiToHz(midi), gain, vib };
+}
+
+/* ── volume-hand pinches, thumb against: index = octave up, middle = octave down, ring = echo on/off, pinky = blur on/off ── */
+const PINCH_ON = 0.25, PINCH_OFF = 0.45, SHIFT_COOLDOWN = 350, PINCH_CLEAR = 1.4;   // ratios, ms, ratio
+const PINCHES = [[8, () => shiftRange(12)], [12, () => shiftRange(-12)], [16, () => toggleFx('echo')], [20, () => toggleFx('blur')]];
+let pinched = false, lastShift = 0;
+function pinchGesture(lm, vw, vh, now) {
+  const gaps = PINCHES.map(([tip, act]) => [gap(lm, 4, tip, vw, vh), act]).sort((a, b) => a[0] - b[0]);
+  const [[near, act], [next]] = gaps;
+  if (pinched) { if (near > PINCH_OFF) pinched = false; return; }                 // wait for release
+  if (near > PINCH_ON || next < near * PINCH_CLEAR || now - lastShift < SHIFT_COOLDOWN) return;   // one clear fingertip only
+  pinched = true; lastShift = now;
+  act();
+}
+function toggleFx(k) {
+  const on = S[k] !== 'on';
+  set(k, on ? 'on' : 'off');
+  toast((k === 'echo' ? 'retrocausal echo ' : 'quantum blur ') + (on ? 'on' : 'off'));
+}
+
+function shiftRange(by) {
+  const lo = Math.min(S.lowNote, S.highNote), hi = Math.max(S.lowNote, S.highNote);
+  if (lo + by < FADERS.lowNote.min || hi + by > FADERS.highNote.max) return toast('range limit');
+  set('lowNote', S.lowNote + by); set('highNote', S.highNote + by);
+  toast((by > 0 ? '▲ ' : '▼ ') + noteName(lo + by) + ' – ' + noteName(hi + by));
+}
+
+/* ── echo drift from hand spacing: palms close together = no drift, at the frame's edges = full drift ── */
+const DRIFT_NEAR = 0.15, DRIFT_FAR = 0.75, DRIFT_EVERY = 66;   // palm gap as a fraction of frame width; ms between retunes
+let driftSmooth = 0, driftAt = 0;
+function driftFromHands(a, b, now) {
+  const target = clamp01((Math.abs(palm(a).x - palm(b).x) - DRIFT_NEAR) / (DRIFT_FAR - DRIFT_NEAR)) ** 2;
+  driftSmooth += (target - driftSmooth) * 0.25;                            // calm the tracking jitter
+  const d = Math.round(driftSmooth * 50) / 50;                             // 0.02 steps: retune only on a real change
+  if (now - driftAt < DRIFT_EVERY || d === S.echoDrift) return;
+  driftAt = now; set('echoDrift', d);
+}
+
+let toastT = 0;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 700);
+}
+
+/* ── engine ── */
+const video = $('video'), cv = $('cv'), g = cv.getContext('2d');
+let audio = null, stream = null, landmarker = null, running = false;
+let hands = {}, lastVT = -1;
+const fps = { track:0, draw:0, t:performance.now() };
+
+async function loadLandmarker() {
+  const files = await FilesetResolver.forVisionTasks(WASM);
+  return HandLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' },
+    runningMode: 'VIDEO', numHands: 2,
+  });
+}
+
+function say(msg, err) {
+  if ($('prompt').textContent === msg) return;
+  $('prompt').textContent = msg;
+  $('prompt').classList.toggle('err', !!err);
+}
+
+async function start() {
+  audio = createAudio();          // inside the click: satisfies autoplay
+  echo?.reset(); echoOut = null;
+  audio.apply(S);
+  window.TH1.audio = audio;
+  $('bStart').textContent = 'stop';
+  $('bStart').disabled = true;
+  $('bGo').hidden = true;
+  try {
+    if (!window.isSecureContext) throw Object.assign(new Error(), { name:'Insecure' });
+    say('requesting camera…');
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width:{ ideal:1280 }, height:{ ideal:720 }, frameRate:{ ideal:60 } }, audio:false });
+    video.srcObject = stream;
+    await video.play();
+    say('loading hand model…');
+    landmarker ??= await loadLandmarker();
+    running = true;
+    document.body.classList.add('running');
+    if ($('hint').textContent.startsWith('music loaded')) $('hint').textContent = '';
+    syncMusic();
+    $('lampCam').classList.add('on');
+    requestAnimationFrame(frame);
+  } catch (e) {
+    const why = {
+      NotAllowedError: 'camera blocked. allow camera access for this page, then press play again.',
+      NotFoundError: 'no camera found.',
+      NotReadableError: 'camera is in use by another app.',
+      Insecure: 'camera needs https (or localhost).',
+    }[e.name] || 'could not start: ' + (e.message || e);
+    say(why, true);
+    stop(true);
+  }
+  $('bStart').disabled = false;
+}
+
+function stop(keepMsg) {
+  running = false;
+  document.body.classList.remove('running');
+  syncMusic();
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null; video.srcObject = null;
+  audio?.close(); audio = null; window.TH1.audio = null;
+  hands = {};
+  ['lampCam','lampPitch','lampVol'].forEach(id => $(id).classList.remove('on'));
+  $('bStart').textContent = 'play';
+  $('bGo').hidden = false;
+  if (!keepMsg) say('stopped. press play.');
+  g.clearRect(0, 0, cv.width, cv.height);
+  fx?.clear();
+}
+
+function frame(now) {
+  if (!running) return;
+  fps.draw++;
+  if (video.readyState >= 2 && video.currentTime !== lastVT) {
+    lastVT = video.currentTime;
+    track(landmarker.detectForVideo(video, now));
+    fps.track++;
+  }
+  draw();
+  if (now - fps.t >= 1000) readout(now);
+  requestAnimationFrame(frame);
+}
+
+function track(res) {
+  hands = sortHands(res);
+  const other = S.pitchHand === 'right' ? 'left' : 'right';
+  const p = hands[S.pitchHand], v = hands[other];
+  $('lampPitch').classList.toggle('on', !!p);
+  $('lampVol').classList.toggle('on', !!v);
+  if (v) pinchGesture(v, video.videoWidth, video.videoHeight, performance.now());
+  else pinched = false;
+  if (p && v) audio.play(map(p, v, video.videoWidth, video.videoHeight), S.glide / 1000);
+  if (p && v && S.echoDriftHands === 'hands') driftFromHands(p, v, performance.now());
+  audio.setPresent(!!(p && v));
+  say(p && v ? '' : res.landmarks.length ? 'show both hands' : 'raise both hands into view');
+}
+
+function readout(now) {
+  const dt = (now - fps.t) / 1000;
+  $('rTrack').textContent = Math.round(fps.track / dt) + ' fps';
+  $('rDraw').textContent = Math.round(fps.draw / dt) + ' fps';
+  fps.track = fps.draw = 0; fps.t = now;
+}
+
+/* ── quantum blur: a live, in-browser simulation of the Moth Quantum Blur method ──
+   The picture is a quantum state: each pixel is a basis state labelled by Gray code (neighbours differ by one
+   qubit flip), with amplitude √brightness. One rotation is applied to every qubit (RX, or RY), so amplitude
+   from every pixel interferes with every other. Each rotation is one GPU pass that mixes each pixel with the
+   pixel one qubit-flip away. Reading back: probability |amplitude|². The amplitudes are never normalised, and the
+   rotations are unitary, so total brightness is kept exactly (the engine restores absolute brightness on readout)
+   and strength 0 is an exact round trip.
+   Grid: 512×256 = 17 qubits (9 across, 8 down), complex amplitudes per colour channel in float textures.
+
+   TH–1's sound drives it:
+     volume  → strength (silence = the clean image; strength 1 = a quarter turn, maximum spread)
+     pitch   → reach: low notes rotate only the low-order qubits (fine, local shimmer), high notes all of them
+               (echoes thrown across the whole frame)
+     vibrato → strength pulses at the vibrato rate
+     waveform→ gate: sine/tri = RX (soft, even spread), saw/square = RY (keeps edges) */
+const fx = (() => {
+  const c = $('gl'), gl = c.getContext('webgl2', { alpha:false, antialias:false, depth:false });
+  const fail = () => { video.classList.add('plain'); return null; };
+  if (!gl || !gl.getExtension('EXT_color_buffer_float')) return fail();
+
+  const VS = `#version 300 es
+    in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
+  const HEAD = `#version 300 es
+    precision highp float; precision highp int;`;
+  const program = fs => {
+    const p = gl.createProgram();
+    for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, HEAD + fs]]) {
+      const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s);
+    }
+    gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(p)); return null; }
+    const u = {}; return { p, u: n => u[n] ??= gl.getUniformLocation(p, n) };
+  };
+  // amplitudes live in two textures: A = (R re, R im, G re, G im), B = (B re, B im, –, –)
+  const AMP_OUT = `layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;`;
+
+  // 1. encode: frame → amplitudes √h (real). grid row 0 is the bottom of the screen
+  const encode = program(`
+    uniform sampler2D src; uniform vec2 grid, crop; uniform bool mirror, mono;
+    ${AMP_OUT}
+    void main(){
+      vec2 uv = gl_FragCoord.xy / grid; uv.y = 1. - uv.y;
+      vec2 q = (uv - .5) * crop + .5; if (mirror) q.x = 1. - q.x;   // cover crop (+ mirror for the camera)
+      vec3 h = texture(src, q).rgb;
+      if (mono) h = vec3(dot(h, vec3(.299, .587, .114)));
+      vec3 a = sqrt(h);
+      o0 = vec4(a.r, 0., a.g, 0.); o1 = vec4(a.b, 0., 0., 0.);
+    }`);
+
+  // 2. one qubit: mix each pixel with its partner one Gray-code bit away
+  const rotate = program(`
+    uniform sampler2D A, B; uniform int axis, bit; uniform float c, s; uniform bool ry;
+    ${AMP_OUT}
+    int igray(int g){ g ^= g >> 1; g ^= g >> 2; g ^= g >> 4; g ^= g >> 8; return g; }
+    vec4 mulNegI(vec4 z){ return vec4(z.y, -z.x, z.w, -z.z); }      // × (−i), per complex pair
+    void main(){
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      int v = axis == 0 ? p.x : p.y, g = v ^ (v >> 1), b = (g >> bit) & 1, w = igray(g ^ (1 << bit));
+      ivec2 q = axis == 0 ? ivec2(w, p.y) : ivec2(p.x, w);
+      vec4 a0 = texelFetch(A, p, 0), a1 = texelFetch(B, p, 0), t0 = texelFetch(A, q, 0), t1 = texelFetch(B, q, 0);
+      if (ry) { float k = b == 1 ? s : -s; o0 = c * a0 + k * t0; o1 = c * a1 + k * t1; }   // RY = [[c,−s],[s,c]]
+      else    { o0 = c * a0 + s * mulNegI(t0); o1 = c * a1 + s * mulNegI(t1); }            // RX = [[c,−is],[−is,c]]
+    }`);
+
+
+  // 3. read back: |amp|², bilinear on probabilities, then grade
+  const show = program(`
+    uniform sampler2D A, B; uniform vec2 grid, screen; uniform float bright;
+    out vec4 o;
+    vec3 P(ivec2 p){
+      p = clamp(p, ivec2(0), ivec2(grid) - 1);
+      vec4 a = texelFetch(A, p, 0), b = texelFetch(B, p, 0);
+      return vec3(dot(a.xy, a.xy), dot(a.zw, a.zw), dot(b.xy, b.xy));
+    }
+    void main(){
+      vec2 g = gl_FragCoord.xy / screen * grid - .5; ivec2 i = ivec2(floor(g)); vec2 f = fract(g);
+      vec3 p = mix(mix(P(i), P(i + ivec2(1, 0)), f.x), mix(P(i + ivec2(0, 1)), P(i + ivec2(1, 1)), f.x), f.y);
+      o = vec4(min(p, 1.) * bright, 1.);
+    }`);
+  if (!encode || !rotate || !show) return fail();
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  const tex = (w, h, float) => {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    const f = float ? gl.NEAREST : gl.LINEAR;
+    for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+                          [gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    if (float) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+    return t;
+  };
+  const target = (...ts) => {
+    const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    ts.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+    gl.drawBuffers(ts.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+    return f;
+  };
+  const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
+  const quad = () => gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  const srcTex = tex(1, 1, false);
+  let GW = 0, GH = 0, NX = 0, NY = 0, amp = [], cw = 1, ch = 1;
+  function alloc(gw, gh) {
+    if (gw === GW && gh === GH) return;
+    GW = gw; GH = gh; NX = Math.log2(gw); NY = Math.log2(gh);
+    amp = [0, 1].map(() => { const A = tex(gw, gh, true), B = tex(gw, gh, true); return { A, B, f: target(A, B) }; });
+  }
+
+
+  const clear = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch); gl.clearColor(14/255, 15/255, 14/255, 1); gl.clear(gl.COLOR_BUFFER_BIT); };
+  clear();
+  return {
+    clear,
+    resize(w, h) { c.width = cw = w; c.height = ch = h; clear(); },
+    // el: the source element; cam: true for the webcam (mirrored, grayscale); W×H: screen in css px
+    draw(el, cam, W, H, filter) {   // filter(gl, tex, w, h) → texture: an optional pre-effect on the frame
+      if (el.readyState < 2 || !el.videoWidth) return;
+      alloc(W >= H ? 512 : 256, W >= H ? 256 : 512);
+
+      bind(0, srcTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el);
+      const pre = filter?.(gl, srcTex, el.videoWidth, el.videoHeight);
+      bind(0, pre || srcTex);
+
+      // encode
+      gl.useProgram(encode.p);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, amp[0].f); gl.viewport(0, 0, GW, GH);
+      const k = Math.max(W / el.videoWidth, H / el.videoHeight);
+      gl.uniform1i(encode.u('src'), 0);
+      gl.uniform2f(encode.u('grid'), GW, GH);
+      gl.uniform2f(encode.u('crop'), W / (el.videoWidth * k), H / (el.videoHeight * k));
+      gl.uniform1i(encode.u('mirror'), +cam); gl.uniform1i(encode.u('mono'), +cam);
+      quad();
+
+      // the sound sets the circuit
+      const v = audio.vibrato, t = audio.ctx.currentTime;
+      const strength = Math.min(1, audio.volume * S.qblur * blurAmt * (1 + 0.15 * v.depth * Math.sin(2 * Math.PI * v.rate * t)));
+      const lo = Math.min(S.lowNote, S.highNote), hi = Math.max(S.lowNote, S.highNote);
+      const pitch = clamp01((69 + 12 * Math.log2(audio.pitch / 440) - lo) / (hi - lo || 1));
+      const reach = 0.2 + 0.8 * pitch;                  // share of each axis's qubits that rotate
+      const theta = strength * Math.PI / 2;
+      gl.useProgram(rotate.p);
+      gl.uniform1i(rotate.u('A'), 0); gl.uniform1i(rotate.u('B'), 1);
+      gl.uniform1i(rotate.u('ry'), +(S.waveform === 'sawtooth' || S.waveform === 'square'));
+      for (const [axis, n] of [[0, NX], [1, NY]]) for (let bit = 0; bit < n; bit++) {
+        const th = theta * clamp01(reach * n - bit);    // low-order qubits first; partial weight at the edge
+        if (th < 1e-4) continue;
+        bind(0, amp[0].A); bind(1, amp[0].B);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, amp[1].f);
+        gl.uniform1i(rotate.u('axis'), axis); gl.uniform1i(rotate.u('bit'), bit);
+        gl.uniform1f(rotate.u('c'), Math.cos(th / 2)); gl.uniform1f(rotate.u('s'), Math.sin(th / 2));
+        quad();
+        amp.reverse();
+      }
+
+      // read back to the screen
+      gl.useProgram(show.p);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch);
+      bind(0, amp[0].A); bind(1, amp[0].B);
+      gl.uniform1i(show.u('A'), 0); gl.uniform1i(show.u('B'), 1);
+      gl.uniform2f(show.u('grid'), GW, GH); gl.uniform2f(show.u('screen'), cw, ch);
+      gl.uniform1f(show.u('bright'), cam ? 0.4 : 0.75);
+      quad();
+    },
+  };
+})();
+
+/* ── display ── */
+let W = 0, H = 0, buf = null;
+new ResizeObserver(() => {
+  const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  W = r.width; H = r.height;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fx?.resize(cv.width, cv.height);
+}).observe(cv);
+
+// raw normalized frame coords → canvas px, matching object-fit:cover + mirror
+function toCanvas(x, y) {
+  const vw = video.videoWidth || 16, vh = video.videoHeight || 9;
+  const s = Math.max(W / vw, H / vh);
+  return [(W - vw * s) / 2 + (1 - x) * vw * s, (H - vh * s) / 2 + y * vh * s];
+}
+
+// first rising zero crossing in the first half, so the trace holds still
+function trigger(b) {
+  for (let i = 1; i < b.length / 2; i++) if (b[i - 1] < 0 && b[i] >= 0) return i;
+  return 0;
+}
+
+const css = getComputedStyle(document.documentElement);
+const [ink, dim, acc, sans] = ['--win-ink', '--win-dim', '--win-accent', '--sans'].map(v => css.getPropertyValue(v));
+let tickRead = 0;
+// MediaPipe hand landmarks: wrist 0; thumb 1–4, index 5–8, middle 9–12, ring 13–16, pinky 17–20
+const BONES = [[0,1],[1,2],[2,3],[3,4], [0,5],[5,6],[6,7],[7,8], [9,10],[10,11],[11,12],
+               [13,14],[14,15],[15,16], [0,17],[17,18],[18,19],[19,20], [5,9],[9,13],[13,17]];
+const TIPS = new Set([4, 8, 12, 16, 20]);
+
+/* ── intro stage (600×470 units): a static mapped hand each side of the frame, fingers toward the middle ── */
+{
+  const LIFT = +getComputedStyle(document.documentElement).getPropertyValue('--lift');   // title + frame raised by this many units (CSS --lift)
+  const L = [[45,358], [92,352],[138,328],[172,310],[205,298],                // wrist, thumb
+             [150,262],[186,240],[210,228],[232,220], [130,254],[170,227],[196,213],[218,204],   // index, middle
+             [108,250],[145,222],[170,207],[190,199], [85,252],[118,226],[138,212],[156,202]];   // ring, pinky
+  const R = L.map(([x, y], i) => [600 - x + (i > 4 ? 6 : 0), y - (i ? 22 + (i > 4 ? 8 : 0) : 4)]);   // mirrored and raised: the volume hand up
+  const HANDS_UP = 32;                                                       // both hands raised by 20% of their height (~160 units)
+  for (const h of [L, R]) for (const pt of h) pt[1] -= HANDS_UP;
+  const hand = (pts, d) => `<g class="in" style="--d:${d}s"><path class="bones" d="${BONES.map(([a, b]) => `M${pts[a]}L${pts[b]}`).join('')}"/>`
+    + `<g class="joints">${pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${TIPS.has(i) ? 3.4 : 2.2}"/>`).join('')}</g></g>`;
+  const knockout = pts => `<path d="${BONES.map(([a, b]) => `M${pts[a]}L${pts[b]}`).join('')}" stroke="#000" stroke-width="7" stroke-linecap="round"/>`
+    + pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${TIPS.has(i) ? 7 : 6}" fill="#000"/>`).join('');
+  $('stage').innerHTML = `<div class="void in slow" style="--d:.35s"><i></i></div><svg viewBox="0 0 600 470"><defs><linearGradient id="fade"><stop offset="0" stop-color="#fff" stop-opacity="0"/>
+    <stop id="fadeIn" offset=".1" stop-color="#fff"/><stop id="fadeOut" offset=".9" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <mask id="ends" maskUnits="userSpaceOnUse" x="-5000" y="0" width="10000" height="470"><rect id="waveSpan" width="600" height="470" fill="url(#fade)"/></mask>
+    <mask id="under" maskUnits="userSpaceOnUse" x="-5000" y="0" width="10000" height="470"><rect x="-5000" width="10000" height="470" fill="#fff"/>${[L, R].map(knockout).join('')}</mask></defs>
+    <text class="title in" style="--d:.25s" x="300" y="${(-14 - LIFT) / 2.4}" transform="scale(1 2.4)" textLength="236" lengthAdjust="spacing">THEREMIN</text>
+    <rect class="frame in slow" style="--d:.35s" x="182" y="${6 - LIFT}" width="236" height="452"/>
+    <g><g mask="url(#ends)"><g mask="url(#under)"><path class="wave" id="wave"/></g></g></g>${hand(L, .6)}${hand(R, .72)}</svg>`;
+}
+
+// the signal line runs from just short of the left directions to just short of the right ones
+let waveX = null;                                                               // [x0, x1] in stage units
+function layoutWave() {
+  const caps = [...$('intro').querySelectorAll('figcaption')], st = $('stage').getBoundingClientRect();
+  if (caps.length < 2 || !st.width) return;
+  const u = 600 / st.width, GAP = 28, FADE = 36;                               // stage units per px; px
+  const x0 = (caps[0].getBoundingClientRect().right + GAP - st.left) * u, x1 = (caps[1].getBoundingClientRect().left - GAP - st.left) * u;
+  const span = $('waveSpan'); span.setAttribute('x', x0); span.setAttribute('width', Math.max(1, x1 - x0));
+  $('fadeIn').setAttribute('offset', Math.min(.5, FADE * u / (x1 - x0))); $('fadeOut').setAttribute('offset', Math.max(.5, 1 - FADE * u / (x1 - x0)));
+  waveX = [x0, x1];
+  warp?.running() ? warp.redraw() : drawWave();
+}
+// the line itself: a steady sine (period 120 units, ±2.5), plus, on load, one warp that travels along it.
+// It starts one period early and runs one late, so the CSS drift (one period) never shows an end.
+function drawWave(front = null, t = 0, upTo = Infinity) {
+  if (!waveX) return;
+  const [x0, x1] = waveX, from = Math.floor(x0 / 120) * 120 - 120;
+  let d = '';
+  for (let x = from; x <= Math.min(x1 + 120, upTo); x += 3) {
+    let y = -2.5 * Math.sin(Math.PI * x / 60);
+    if (front !== null) {                                                       // a burst centred on the front, gone either side
+      const g = Math.exp(-(((x - front) / 85) ** 2));
+      if (g > .002) y += g * (24 * Math.sin(x * .05 - t * 14) + 12 * Math.sin(x * .13 + t * 29) + 6 * Math.sin(x * .31 - t * 47));
+    }
+    d += (d ? 'L' : 'M') + x + ' ' + (233 + y).toFixed(1);
+  }
+  $('wave').setAttribute('d', d);
+}
+// on load: the line is drawn on from left to right, a warp riding its leading edge; behind it the line is steady
+const warp = matchMedia('(prefers-reduced-motion: reduce)').matches ? null : (() => {
+  const t0 = performance.now(), START = 550, SWEEP = 1100, HEAD = 70;       // ms, ms, units of line ahead of the burst's centre
+  let done = false;
+  const state = (now = performance.now()) => {
+    const p = (now - t0 - START) / SWEEP;
+    if (done || !waveX || p >= 1) return null;
+    if (p < 0) return { front: -1e9, upTo: -1e9 };                                // not yet: nothing drawn
+    const e = 1 - (1 - p) ** 2;                                                   // ease out: quick off the mark, gentle arrival
+    const front = waveX[0] - HEAD + e * (waveX[1] - waveX[0] + 2 * HEAD);
+    return { front, upTo: front + HEAD };
+  };
+  const redraw = (now = performance.now()) => {
+    const st = state(now);
+    if (st) drawWave(st.front, (now - t0) / 1000, st.upTo); else drawWave();
+    return st;
+  };
+  const step = now => { if (redraw(now) || now - t0 < START) requestAnimationFrame(step); else done = true; };
+  requestAnimationFrame(step);
+  return { running: () => !done, redraw };
+})();
+addEventListener('resize', layoutWave);
+document.fonts?.ready.then(layoutWave);
+/* ── intro: directions for each hand, laid out as the player sees them (mirrored: your right hand on the right) ── */
+function renderIntro() {
+  const right = S.pitchHand === 'right';
+  // each line its own block so the lines blur in one after another; the left column leads the right by 30 ms
+  const caption = (cls, head, lead, rest, d) => `<figure class="hands ${cls}"><figcaption>`
+    + [`<b class="in" style="--d:${d}s;--i:0;--step:50ms">${head}</b>`, `<span class="ln in" style="--d:${d}s;--i:1;--step:50ms">${lead}</span>`,
+       `<i>${rest.map((t, n) => `<span class="ln in" style="--d:${d}s;--i:${n + 2};--step:50ms">${t}</span>`).join('')}</i>`].join('')
+    + `</figcaption></figure>`;
+  const volHead = `volume · ${right ? 'left' : 'right'} hand`, pitchHead = `pitch · ${right ? 'right' : 'left'} hand`;
+  const volLines = ['raise to swell, lower to fade', ['pinch index: octave up', 'pinch middle: octave down', 'pinch ring: echo', 'pinch pinky: blur']];
+  const pitchLines = ['move sideways to change the note', ['open thumb and index for vibrato']];
+  const vol = caption('vol', volHead, ...volLines, right ? .65 : .68), pitch = caption('pitch', pitchHead, ...pitchLines, right ? .68 : .65);
+  $('intro').innerHTML = right ? vol + pitch : pitch + vol;
+  layoutWave();
+  $('infoPitch').textContent = 'pitch hand · ' + (right ? 'right' : 'left');
+  $('infoVol').textContent = 'volume hand · ' + (right ? 'left' : 'right');
+}
+
+// the first sound: the hands fade out, the image fades in (once per visit)
+let revealed = false;
+function reveal() {
+  revealed = true;
+  if (source === 'video') clip.currentTime = 0;
+  document.body.classList.add('revealed');
+  $('intro').classList.add('gone');
+}
+
+function draw() {
+  if (!revealed && audio.volume > 0.02) reveal();
+  blurAmt += ((S.blur === 'on') - blurAmt) * 0.06;   // ~1 s fade
+  g.clearRect(0, 0, W, H);
+
+  // note ticks along the pitch axis
+  const lo = Math.min(S.lowNote, S.highNote), hi = Math.max(S.lowNote, S.highNote);
+  g.fillStyle = dim; g.font = '9px ' + sans;
+  for (let m = lo; m <= hi; m++) {
+    const [x] = toCanvas(1 - (MARGIN + (m - lo) / (hi - lo || 1) * (1 - 2 * MARGIN)), 0);
+    const c = m % 12 === 0;
+    g.fillRect(x, H - (c ? 10 : 5), 1, c ? 10 : 5);
+    if (c) g.fillText(noteName(m), x + 3, H - 3);
+  }
+
+  // hands: the skeleton as fine lines, joints as dots, fingertips a little larger
+  g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 4;   // keeps the lines legible over a bright video
+  for (const lm of Object.values(hands)) {
+    const pts = lm.map(p => toCanvas(p.x, p.y));
+    g.beginPath();
+    for (const [i, j] of BONES) { g.moveTo(...pts[i]); g.lineTo(...pts[j]); }
+    g.strokeStyle = ink; g.lineWidth = 1; g.lineCap = 'round'; g.globalAlpha = 0.2; g.stroke();
+    g.fillStyle = ink; g.globalAlpha = 0.9;
+    pts.forEach(([x, y], i) => { g.beginPath(); g.arc(x, y, TIPS.has(i) ? 3.5 : 2.25, 0, 2 * Math.PI); g.fill(); });
+  }
+  g.globalAlpha = 1; g.shadowBlur = 0;
+
+  // oscilloscope
+  const a = audio.analyser;
+  if (!buf || buf.length !== a.fftSize) buf = new Float32Array(a.fftSize);
+  a.getFloatTimeDomainData(buf);
+  const s = trigger(buf), n = buf.length / 2;
+  g.beginPath();
+  for (let i = 0; i < n; i++) {
+    const x = i / (n - 1) * W, y = H / 2 - buf[s + i] * H * 0.4;
+    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  }
+  g.strokeStyle = acc; g.lineWidth = 1.5; g.lineJoin = 'round'; g.stroke();
+  const useClip = source === 'video' && clip.readyState >= 2;
+  fx?.draw(useClip ? clip : video, !useClip, W, H, S.echo === 'on' && echoIR ? echoFilter : null);
+
+  // readouts, ~10 hz
+  if (performance.now() - tickRead < 100) return;
+  tickRead = performance.now();
+  const on = audio.volume > 0.001;
+  const m = 69 + 12 * Math.log2(audio.pitch / 440), r = Math.round(m), cents = Math.round((m - r) * 100);
+  $('rFreq').textContent = on ? audio.pitch.toFixed(1) + ' hz · ' + noteName(r) + ' ' + (cents >= 0 ? '+' : '') + cents + '¢' : '—';
+  $('rVol').textContent = audio.volume.toFixed(2);
+  $('rVib').textContent = audio.vibrato.depth.toFixed(2) + ' st';
+}
+
+/* ── controls ── */
+const core = $('core');
+const ui = {};   // key → refresh()
+
+const LAYOUT = ['pitchHand', 'lowNote', 'highNote', 'waveform', 'glide', 'lowpass', 'vibRate', 'vibMax', 'output'];
+const ECHO_LAYOUT = ['echo', 'echoPreset', 'echoMode', 'echoMaster', 'echoDecay', 'echoMix', 'echoWidth', 'echoDrift', 'echoDriftHands', 'echoFeedback', 'echoGrain'];
+for (const [host, keys] of [[core, LAYOUT], [$('coreBlur'), ['blur', 'qblur']], [$('coreEcho'), ECHO_LAYOUT], [$('coreMedia'), ['music', 'musicLevel']]])
+  for (const k of keys) {
+  const el = document.createElement('div'), f = FADERS[k], sw = SWITCHES[k];
+  el.className = 'ctl';
+  host.append(el);
+  if (sw) {
+    el.innerHTML = `<label>${sw.label}</label><div class="switch"></div>`;
+    makeSwitch(el.querySelector('.switch'), k, sw.opts);
+    continue;
+  }
+  el.innerHTML = `<label for="c_${k}">${f.label}<b></b></label><input type="range" id="c_${k}">`;
+  const input = el.querySelector('input'), out = el.querySelector('b');
+  // log faders run 0–1000 internally
+  const toPos = v => f.log ? Math.round(Math.log(v / f.min) / Math.log(f.max / f.min) * 1000) : v;
+  const fromPos = p => f.log ? f.min * (f.max / f.min) ** (p / 1000) : +p;
+  Object.assign(input, f.log ? { min:0, max:1000, step:1 } : { min:f.min, max:f.max, step:f.step });
+  input.oninput = () => set(k, fromPos(input.value));
+  ui[k] = () => { input.value = toPos(S[k]); out.textContent = f.fmt(S[k]); };
+}
+
+/* ── image source: a video (default: the bundled fireworks) or the webcam. hands are always tracked from the webcam ── */
+const clip = $('clip'), music = $('music');
+const short = name => name.length > 22 ? name.slice(0, 20) + '…' : name;
+let source = 'video';
+{
+  const el = document.createElement('div');
+  el.className = 'ctl';
+  el.innerHTML = `<label>image<b id="clipName">redhook-fireworks.mp4</b></label><div class="switch" id="source">
+    <button data-v="video">video</button><button data-v="camera">camera</button></div>`;
+  $('coreMedia').prepend(el);
+  el.querySelector('.switch').onclick = e => e.target.dataset.v && setSource(e.target.dataset.v);
+}
+function setSource(v) {
+  source = v;
+  document.body.classList.toggle('src-video', v === 'video');
+  $('source').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+}
+setSource('video');
+function loadClip(file) {
+  if (!file?.type.startsWith('video/')) return $('hint').textContent = 'not a video file';
+  if (clip.src.startsWith('blob:')) URL.revokeObjectURL(clip.src);
+  clip.src = URL.createObjectURL(file);
+  clip.play().catch(() => {});
+  $('clipName').textContent = short(file.name);
+  setSource('video');
+}
+
+/* ── background music: plays over the instrument, straight to the speakers (not into the scope) ── */
+function loadMusic(file) {
+  if (!file?.type.startsWith('audio/')) return $('hint').textContent = 'not an audio file';
+  if (music.src.startsWith('blob:')) URL.revokeObjectURL(music.src);
+  music.src = URL.createObjectURL(file);
+  $('musicName').textContent = short(file.name);
+  $('hint').textContent = running ? '' : 'music loaded. it plays when you press play.';
+  set('music', 'on');
+}
+function syncMusic() {
+  music.volume = S.musicLevel;
+  if (running && S.music === 'on' && music.src) music.play().catch(() => {}); else music.pause();
+}
+$('coreMedia').querySelectorAll('.ctl > label').forEach(l => l.textContent === 'music' && l.insertAdjacentHTML('beforeend', '<b id="musicName">none</b>'));
+$('bVideo2').onclick = () => $('fVideo').click();
+$('bMusic2').onclick = () => $('fMusic').click();
+// once a file is loaded (by either button or a drop), the first-screen button names it
+for (const [name, btn, fresh] of [['clipName', 'bVideo2', 'video'], ['musicName', 'bMusic2', 'music']]) {
+  const el = $(name), init = el.textContent;
+  new MutationObserver(() => { $(btn).querySelector('span').textContent = el.textContent === init ? fresh : el.textContent; })
+    .observe(el, { childList:true, characterData:true, subtree:true });
+}
+for (const [b, f, load] of [['bVideo', 'fVideo', loadClip], ['bMusic', 'fMusic', loadMusic]]) {
+  $(b).onclick = () => $(f).click();
+  $(f).onchange = e => { load(e.target.files[0]); e.target.value = ''; };
+}
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f) (f.type.startsWith('audio/') ? loadMusic : loadClip)(f);
+});
+
+function makeSwitch(host, k, opts) {
+  host.innerHTML = Object.entries(opts).map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('');
+  host.onclick = e => e.target.dataset.v && set(k, e.target.dataset.v);
+  ui[k] = () => host.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S[k]));
+}
+makeSwitch($('skin'), 'skin', { aluminum:'aluminum', black:'black' });
+
+function set(k, v) {
+  const prev = S[k];
+  S[k] = v;
+  if (k === 'skin') document.documentElement.dataset.skin = v;
+  if (k === 'pitchHand') renderIntro();
+  ui[k]();
+  audio?.apply(S);
+  if (k === 'echoDriftHands') $('c_echoDrift').disabled = v === 'hands';
+  if (k.startsWith('echo')) echoChanged(k, prev);
+  if (k.startsWith('music')) syncMusic();
+}
+
+/* ── retrocausal echo (retrocausal-echo.js). off: nothing loads or runs ── */
+const ECHO_FPS = 30, ECHO_MAX = [1280, 720];
+const ECHO_KEYS = { mode:'echoMode', master_s:'echoMaster', decay:'echoDecay', mix:'echoMix', spatial_width:'echoWidth',
+                    drift:'echoDrift', feedback:'echoFeedback', grain_frames:'echoGrain' };
+const PHASE_WARN = 'Phase needs a complex tap map; use echo-complex.';
+let echo = null, echoIR = null, echoDirty = true, echoOut = null, echoTick = 0, echoReady = false;
+async function echoChanged(k, prev) {
+  if (!echoReady) return;
+  const preset = PRESETS[S.echoPreset];
+  if (k === 'echoPreset' && prev !== S.echoPreset && preset.params)
+    for (const [p, v] of Object.entries(preset.params)) set(ECHO_KEYS[p], v);
+  if (k === 'echoPreset' || (k === 'echo' && S.echo === 'on' && !echoIR)) {
+    const name = S.echoPreset, { ir } = await loadPreset(name);
+    if (name === S.echoPreset) echoIR = ir;
+  }
+  if (k === 'echo' && S.echo === 'on') { echo?.reset(); echoOut = null; }   // no stale history
+  echoDirty = true;
+  const warn = S.echoMode === 'phase' && echoIR?.real;
+  if (warn) $('hint').textContent = PHASE_WARN;
+  else if ($('hint').textContent === PHASE_WARN) $('hint').textContent = '';
+}
+Object.keys(ui).forEach(k => set(k, S[k]));
+echoReady = true;
+if (S.echo === 'on') echoChanged('echo');
+
+// fx hook: frame texture in, echoed texture out; steps the delay line at ECHO_FPS
+function echoFilter(gl, src, w, h) {
+  try { echo ??= createEcho(gl); } catch (e) { $('hint').textContent = 'echo unavailable: ' + e.message; set('echo', 'off'); return null; }
+  const k = Math.min(1, ECHO_MAX[0] / w, ECHO_MAX[1] / h), ew = Math.round(w * k), eh = Math.round(h * k);
+  if (echoDirty || echo.size[0] !== ew || echo.size[1] !== eh) {
+    echo.configure(echoIR, Object.fromEntries(Object.entries(ECHO_KEYS).map(([p, key]) => [p, S[key]])), ECHO_FPS, ew, eh);
+    echoDirty = false;
+  }
+  const now = performance.now();
+  if (!echoOut || now - echoTick >= 1000 / ECHO_FPS - 2) { echoTick = now; echoOut = echo.process(src, w, h); }
+  return echoOut;
+}
+
+/* ── preset json ── */
+$('bExport').onclick = () => {
+  const blob = new Blob([JSON.stringify({ instrument:'TH–1', version:VERSION, settings:S }, null, 2)], { type:'application/json' });
+  const a = Object.assign(document.createElement('a'), { href:URL.createObjectURL(blob), download:'th-1-preset.json' });
+  a.click(); URL.revokeObjectURL(a.href);
+};
+$('bImport').onclick = () => $('fImport').click();
+$('fImport').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  try {
+    const p = JSON.parse(await file.text());
+    if (p.instrument !== 'TH–1') throw new Error('not a TH–1 preset');
+    for (const [k, v] of Object.entries(p.settings || {}).sort(([a]) => a === 'echoPreset' ? -1 : 0)) {
+      const f = FADERS[k], sw = SWITCHES[k];
+      if (f && typeof v === 'number') set(k, Math.min(f.max, Math.max(f.min, v)));
+      else if ((sw?.opts[v]) || (k === 'skin' && ['aluminum','black'].includes(v))) set(k, v);
+    }
+    $('hint').textContent = 'preset loaded (v' + p.version + ')';
+  } catch (err) {
+    $('hint').textContent = 'import failed: ' + err.message;
+  }
+};
+
+$('bStart').onclick = () => running || audio ? stop() : start();
+$('bGo').onclick = () => audio || start();
+window.TH1 = { audio:null, settings:S };
+</script>
+</body>
+</html>
