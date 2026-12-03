@@ -13,8 +13,7 @@ mirrored camera feed.
 The page arrives in sequence, each piece blurring into focus (about 1.6 s; a plain fade with reduced motion): the top bar, the frame, the hands, the signal line (drawn on left to right, a warp riding its front), the directions line by line, play, then the dock. It opens on a still diagram: two mapped hands either side of an upright hairline frame, a slow
 signal-coloured wave beneath them, with play below the frame and, under it, **video** and **music** buttons to load your own files. The directions for each hand sit
 to either side (laid out as you see yourself: your right hand on the right; they follow the pitch-hand
-setting). On play the directions dissipate line by line, the diagram blurs away and the black of the frame opens out to fill the window (about 1 s), as if stepping into it. It stays pure black with grain, just the signal line, until the first sound; then
-the video fades in from its beginning. Once per visit.
+setting). The video plays inside the frame from the start. On play the directions dissipate line by line, the diagram blurs away and the frame opens out to fill the window with the video (about 1 s), as if stepping into it; the live view takes over as soon as it is drawing. Stop returns to the first screen.
 
 ## Mapping
 

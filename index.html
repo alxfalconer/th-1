@@ -35,8 +35,8 @@
   .well video.plain{opacity:1}   /* fallback when WebGL is unavailable: unbent image */
   .well #clip{transform:none;filter:brightness(.75)}
   body:not(.running) #gl{visibility:hidden}
-  #gl{opacity:0;transition:opacity 2.8s ease}
-  body.revealed #gl{opacity:1}   /* the image fades in on the first sound */
+  #gl{opacity:0;transition:opacity 1.2s ease}
+  body.revealed #gl{opacity:1}   /* the live view comes in under the portal as play opens it */
 
   /* ── intro: the directions for each hand, until the first sound ── */
   :root{--sh:min(46vh,460px,36vw);--lift:35}   /* intro stage height (the stage is 600×470 in its own units); how far the title, frame and buttons sit above their centred place, in stage units. The hands and wave stay put. */
@@ -62,11 +62,15 @@
   .stage .title{font:400 19px var(--sans);fill:currentColor;text-anchor:middle}
   .stage .void{position:absolute;left:calc(182 / 600 * 100%);top:calc((6 - var(--lift)) / 470 * 100%);width:calc(236 / 600 * 100%);height:calc(452 / 470 * 100%);
     background:#000;overflow:hidden}
+  .stage .void canvas,.portal canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .stage .void .peek{opacity:.8;filter:blur(9px) saturate(1.6);inset:-24px;width:calc(100% + 48px);height:calc(100% + 48px)}   /* oversized so the blur never darkens the edges */   /* the video in the frame: a little dimmer and softer than the live view */
+  .stage .void .peek.glow{opacity:.28;filter:blur(24px);mix-blend-mode:screen}   /* its bloom */
   .stage .void i{position:absolute;inset:-50%;background-image:var(--grain-tile);opacity:.07;animation:grain .6s steps(6) infinite}
   @media (prefers-reduced-motion:reduce){.stage .void i{animation:none}}
   .stage .frame{fill:none;stroke:rgba(255,255,255,.13);stroke-width:1;vector-effect:non-scaling-stroke}
   .stage .bones{fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;opacity:.2;vector-effect:non-scaling-stroke}
-  .stage .joints{fill:currentColor;opacity:.9}
+  .stage .joints{fill:currentColor;opacity:.9;stroke:rgba(0,0,0,.55);stroke-width:2;paint-order:stroke}
+  .stage .halo{fill:none;stroke:#000;stroke-width:3;stroke-linecap:round;opacity:.45;vector-effect:non-scaling-stroke}
   .stage .wave{fill:none;stroke:var(--win-accent);stroke-width:.75;vector-effect:non-scaling-stroke;animation:wave 6s linear infinite}
   @keyframes wave{to{transform:translateX(-120px)}}
 
@@ -584,31 +588,49 @@ async function start() {
   $('bStart').disabled = false;
 }
 
-// play: step into the frame. A black, grained layer starts exactly on the frame and opens to the whole window,
-// the directions dissipate line by line, then the layer fades to the live view. Restrained: ~1 s, no bounce.
+// first screen: the video plays inside the frame. play: step into it. The frame opens out to the whole window,
+// still showing the video, the directions dissipate line by line; once the live view is drawing, the layer hands over to it.
+function coverDraw(cx, el) {   // draw el into canvas cx, cropped to fill (object-fit: cover)
+  const c = cx.canvas, w = c.clientWidth, h = c.clientHeight, dpr = Math.min(devicePixelRatio, 2);
+  if (!w || !h) return;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  if (source !== 'video' || el.readyState < 2 || !el.videoWidth) return;   // camera as the image, or not ready: the black shows
+  const k = Math.max(c.width / el.videoWidth, c.height / el.videoHeight), vw = c.width / k, vh = c.height / k;
+  cx.globalAlpha = Math.max(0, Math.min(1, (el.duration - el.currentTime) / LOOP_FADE, el.currentTime / LOOP_FADE));   // same fade through black at the loop
+  cx.clearRect(0, 0, c.width, c.height);
+  cx.drawImage(el, (el.videoWidth - vw) / 2, (el.videoHeight - vh) / 2, vw, vh, 0, 0, c.width, c.height);
+}
+(function peek() {   // the frame's video, while the first screen or the opening portal is up
+  requestAnimationFrame(peek);
+  if (document.hidden) return;
+  const targets = document.body.classList.contains('running') ? [] : [...document.querySelectorAll('.stage .peek')];
+  document.querySelectorAll('.portal:not(.closing) canvas').forEach(c => targets.push(c));
+  for (const c of targets) if (c) coverDraw(c.cx ??= c.getContext('2d'), clip);
+})();
 function enter() {
   if (document.body.classList.contains('entering')) return;
   document.body.classList.add('entering');
   $('intro').classList.add('dissipate');
-  if (revealed) return;
-  // pure black + grain inside the display, under the signal line, until the first sound opens the image
-  const p = Object.assign(document.createElement('div'), { className:'portal', innerHTML:'<i></i>' });
-  $('cv').before(p);
+  reveal();
+  const p = Object.assign(document.createElement('div'), { className:'portal', innerHTML:'<canvas></canvas><i></i>' });
+  $('cv').before(p);                                       // in the display, under the signal line
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const r = document.querySelector('.stage .void').getBoundingClientRect();
   if (!r.width) return;
   const W = innerWidth, H = innerHeight;
   const from = `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px)`;   // opens out from the frame
   p.animate([{ clipPath:from }, { clipPath:'inset(0px 0px 0px 0px)' }], { duration:1000, easing:'cubic-bezier(.65,0,.25,1)', fill:'forwards' });
+  p.querySelector('canvas').animate([{ opacity:.8, filter:'blur(9px) saturate(1.6) brightness(1.15)' }, { opacity:1, filter:'none' }], { duration:1000, easing:'ease', fill:'forwards' });   // sharpens from the frame's softer look
 }
-function closePortal() {   // on the first sound: the black gives way as the image fades in
-  document.querySelectorAll('.portal').forEach(p => p.animate([{ opacity:1 }, { opacity:0 }], { duration:2800, easing:'ease', fill:'forwards' })
-    .finished.then(() => p.remove()));
+function closePortal() {   // the live view is drawing: the portal's copy of the video gives way to it
+  document.querySelectorAll('.portal:not(.closing)').forEach(p => { p.classList.add('closing');
+    p.animate([{ opacity:1 }, { opacity:0 }], { duration:1200, easing:'ease', fill:'forwards' }).finished.then(() => p.remove()); });
 }
-function leave() {
-  document.body.classList.remove('entering');
+function leave() {   // stop: back to the first screen
+  document.body.classList.remove('entering', 'revealed');
   document.querySelectorAll('.portal').forEach(p => p.remove());
-  if (!revealed) { $('intro').classList.remove('dissipate'); renderIntro(); }   // the directions come back (blurring in) if nothing has played yet
+  revealed = false;
+  $('intro').classList.remove('dissipate', 'gone'); renderIntro();
 }
 
 function stop(keepMsg) {
@@ -871,11 +893,12 @@ const TIPS = new Set([4, 8, 12, 16, 20]);
   const R = L.map(([x, y], i) => [600 - x + (i > 4 ? 6 : 0), y - (i ? 22 + (i > 4 ? 8 : 0) : 4)]);   // mirrored and raised: the volume hand up
   const HANDS_UP = 32;                                                       // both hands raised by 20% of their height (~160 units)
   for (const h of [L, R]) for (const pt of h) pt[1] -= HANDS_UP;
-  const hand = (pts, d) => `<g class="in" style="--d:${d}s"><path class="bones" d="${BONES.map(([a, b]) => `M${pts[a]}L${pts[b]}`).join('')}"/>`
-    + `<g class="joints">${pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${TIPS.has(i) ? 3.4 : 2.2}"/>`).join('')}</g></g>`;
+  const hand = (pts, d) => { const bones = BONES.map(([a, b]) => `M${pts[a]}L${pts[b]}`).join('');
+    return `<g class="in" style="--d:${d}s"><path class="halo" d="${bones}"/><path class="bones" d="${bones}"/>`   // a soft dark halo keeps them legible over a bright video
+    + `<g class="joints">${pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${TIPS.has(i) ? 3.4 : 2.2}"/>`).join('')}</g></g>`; };
   const knockout = pts => `<path d="${BONES.map(([a, b]) => `M${pts[a]}L${pts[b]}`).join('')}" stroke="#000" stroke-width="7" stroke-linecap="round"/>`
     + pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${TIPS.has(i) ? 7 : 6}" fill="#000"/>`).join('');
-  $('stage').innerHTML = `<div class="void in slow" style="--d:.35s"><i></i></div><svg viewBox="0 0 600 470"><defs><linearGradient id="fade"><stop offset="0" stop-color="#fff" stop-opacity="0"/>
+  $('stage').innerHTML = `<div class="void in slow" style="--d:.35s"><canvas class="peek"></canvas><canvas class="peek glow"></canvas><i></i></div><svg viewBox="0 0 600 470"><defs><linearGradient id="fade"><stop offset="0" stop-color="#fff" stop-opacity="0"/>
     <stop id="fadeIn" offset=".1" stop-color="#fff"/><stop id="fadeOut" offset=".9" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
     <mask id="ends" maskUnits="userSpaceOnUse" x="-5000" y="0" width="10000" height="470"><rect id="waveSpan" width="600" height="470" fill="url(#fade)"/></mask>
     <mask id="under" maskUnits="userSpaceOnUse" x="-5000" y="0" width="10000" height="470"><rect x="-5000" width="10000" height="470" fill="#fff"/>${[L, R].map(knockout).join('')}</mask></defs>
@@ -953,19 +976,16 @@ function renderIntro() {
   $('infoVol').textContent = 'volume hand · ' + (right ? 'left' : 'right');
 }
 
-// the first sound: the hands fade out, the image fades in (once per visit)
+// play: the directions go, the image comes in
 const LOOP_FADE = 0.4, glCanvas = document.getElementById('gl'); let lastDim = 1;
 let revealed = false;
 function reveal() {
   revealed = true;
-  if (source === 'video') clip.currentTime = 0;
   document.body.classList.add('revealed');
-  closePortal();
   $('intro').classList.add('gone');
 }
 
 function draw() {
-  if (!revealed && audio.volume > 0.02) reveal();
   blurAmt += ((S.blur === 'on') - blurAmt) * 0.06;   // ~1 s fade
   g.clearRect(0, 0, W, H);
 
@@ -1004,6 +1024,7 @@ function draw() {
   g.strokeStyle = acc; g.lineWidth = 1.5; g.lineJoin = 'round'; g.stroke();
   // the video never falls back to the camera: while it seeks (on the first sound, at its loop) the last frame holds
   const useClip = source === 'video';
+  if (document.querySelector('.portal:not(.closing)')) closePortal();   // first live frame: hand over from the portal
   if (!useClip || clip.readyState >= 2) fx?.draw(useClip ? clip : video, !useClip, W, H, S.echo === 'on' && echoIR ? echoFilter : null);
   // fade through black over the loop point, so the jump from the end back to the start never shows
   const fade = useClip && clip.duration > 2 ? Math.min(1, (clip.duration - clip.currentTime) / LOOP_FADE, clip.currentTime / LOOP_FADE) : 1;
