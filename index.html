@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TH–1 — hand-tracked theremin</title>
+<meta name="description" content="Play a theremin with your hands in the browser, and warp video with simulated Quantum Blur and Retrocausal Echo.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://th-1-olive.vercel.app/">
+<meta property="og:title" content="TH–1 — hand-tracked theremin">
+<meta property="og:description" content="Play a theremin with your hands in the browser, and warp video with simulated Quantum Blur and Retrocausal Echo.">
+<meta property="og:image" content="https://th-1-olive.vercel.app/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Two mapped hands either side of a frame, a signal wave between them, with the directions for each hand">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://th-1-olive.vercel.app/assets/og.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231E1E1E'/%3E%3Cpath d='M2 8 Q5 2 8 8 T14 8' fill='none' stroke='%23DCF900' stroke-width='1.6'/%3E%3C/svg%3E">
 <style>
   /* ── suite tokens (subset of te-tokens.css, inlined) ── */
@@ -195,6 +206,27 @@
   .foot .switch{margin-left:auto}
   .foot .switch button{padding:6px 9px;font-size:9px}
   .panel-info{--w:338px}
+  .panel-media{--w:520px}
+  .drops{display:grid;grid-template-columns:1fr 1fr;gap:var(--gutter);padding:12px var(--gutter) var(--gutter);border-top:var(--hair) solid var(--rule)}
+  .drop{display:flex;flex-direction:column;gap:8px;min-width:0}
+  .drop h3{margin:0;font:500 10px var(--sans);color:var(--ink-2);letter-spacing:.04em}
+  .zone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:88px;padding:0 10px;cursor:pointer;
+    font:10px var(--sans);color:var(--ink-2);background:color-mix(in srgb,var(--body) 91%,#000);border:1px dashed color-mix(in srgb,var(--ink-3) 85%,transparent);border-radius:var(--r-key);
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.12);transition:background .15s,border-color .15s,color .15s}   /* a shallow well */
+  .zone .ic{width:14px;height:14px;color:var(--ink-2)}
+  .zone b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:400;color:var(--ink)}
+  .zone:hover,.zone.over{background:color-mix(in srgb,var(--body) 86%,#000);border-color:var(--ink-2)}
+  .zone.over{border-style:solid}
+  .zone:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .drop .row{display:flex;align-items:center;gap:10px;height:30px}
+  .drop .row .switch{flex:1}
+  .drop .row input[type=range]{flex:1;min-width:0}
+  .drop .lvl{width:30px;text-align:right;font:400 11px var(--sans);color:var(--ink);font-variant-numeric:tabular-nums}
+  .key.play{flex:none;width:30px;height:30px;padding:0;display:grid;place-items:center}
+  .key.play svg{width:11px;height:11px;fill:currentColor}
+  .key.play .i-pause,.key.play.on .i-play{display:none}
+  .key.play.on .i-pause{display:block}
+  .key.play:disabled{opacity:.45;cursor:default}
   .info{padding:2px var(--gutter) 12px;border-top:var(--hair) solid var(--rule)}
   .info section{padding:8px 0;border-bottom:var(--hair) solid var(--rule)}
   .info h3{margin:0 0 6px;font:500 10px var(--sans);color:var(--ink-2);letter-spacing:.04em}
@@ -320,15 +352,25 @@
   <div class="core" id="coreEcho"></div>
 </div>
 
-<div class="panel" id="p-media" role="region" aria-label="media input">
-  <div class="panel-head">media input<span>what you play over, and music</span></div>
-  <div class="core" id="coreMedia"></div>
-  <div class="foot">
-    <button class="key" id="bVideo">load video</button>
-    <button class="key" id="bMusic">load music</button>
-    <input type="file" id="fVideo" accept="video/*" hidden>
-    <input type="file" id="fMusic" accept="audio/*" hidden>
+<div class="panel panel-media" id="p-media" role="region" aria-label="media">
+  <div class="panel-head">media<span>drop a file or click to choose</span></div>
+  <div class="drops">
+    <section class="drop">
+      <h3>video</h3>
+      <button class="zone" id="bVideo" data-kind="video" aria-label="load a video"><svg class="ic" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9.5V2.5M4.2 5.2 7 2.5l2.8 2.7M2.5 11.5h9"/></svg><b id="clipName">redhook-fireworks.mp4</b><small>drop video or click</small></button>
+      <div class="row"><div class="switch" id="source" role="group" aria-label="image source"><button data-v="video">video</button><button data-v="camera">webcam</button></div></div>
+    </section>
+    <section class="drop">
+      <h3>audio</h3>
+      <button class="zone" id="bMusic" data-kind="audio" aria-label="load audio"><svg class="ic" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9.5V2.5M4.2 5.2 7 2.5l2.8 2.7M2.5 11.5h9"/></svg><b id="musicName">none</b><small>drop audio or click</small></button>
+      <div class="row">
+        <button class="key play" id="bMusicPlay" aria-label="play music" disabled><svg viewBox="0 0 12 12" aria-hidden="true"><path class="i-play" d="M3.5 2.2v7.6L9.6 6z"/><path class="i-pause" d="M3 2.2h2v7.6H3zM7 2.2h2v7.6H7z"/></svg></button>
+        <input type="range" id="c_musicLevel" min="0" max="1" step="0.01" aria-label="music volume"><b class="lvl" id="musicLevelOut"></b>
+      </div>
+    </section>
   </div>
+  <input type="file" id="fVideo" accept="video/*" hidden>
+  <input type="file" id="fMusic" accept="audio/*" hidden>
 </div>
 
 <div class="panel panel-info" id="p-info" role="region" aria-label="information">
@@ -433,7 +475,7 @@ const FADERS = {
 const SWITCHES = {
   pitchHand: { label:'pitch hand', opts:{ left:'left', right:'right' }, def:'left' },
   waveform:  { label:'waveform',   opts:{ sine:'sine', triangle:'tri', sawtooth:'saw', square:'square' }, def:'sine' },
-  music:      { label:'music',      opts:{ on:'on', off:'off' }, def:'on' },
+  music:      { label:'music',      opts:{ on:'on', off:'off' }, def:'off' },   // on: playing (the media panel's play / pause)
   blur:       { label:'quantum blur',     opts:{ off:'off', on:'on' }, def:'off' },
   echo:       { label:'retrocausal echo', opts:{ off:'off', on:'on' }, def:'off' },
   echoDriftHands: { label:'drift from', opts:{ hands:'hand spacing', fader:'fader' }, def:'hands' },
@@ -1104,7 +1146,7 @@ const ui = {};   // key → refresh()
 
 const LAYOUT = ['pitchHand', 'lowNote', 'highNote', 'waveform', 'glide', 'lowpass', 'vibRate', 'vibMax', 'output'];
 const ECHO_LAYOUT = ['echo', 'echoPreset', 'echoMode', 'echoMaster', 'echoDecay', 'echoMix', 'echoWidth', 'echoDrift', 'echoDriftHands', 'echoFeedback', 'echoGrain'];
-for (const [host, keys] of [[core, LAYOUT], [$('coreBlur'), ['blur', 'qblur']], [$('coreEcho'), ECHO_LAYOUT], [$('coreMedia'), ['music', 'musicLevel']]])
+for (const [host, keys] of [[core, LAYOUT], [$('coreBlur'), ['blur', 'qblur']], [$('coreEcho'), ECHO_LAYOUT]])
   for (const k of keys) {
   const el = document.createElement('div'), f = FADERS[k], sw = SWITCHES[k];
   el.className = 'ctl';
@@ -1128,14 +1170,7 @@ for (const [host, keys] of [[core, LAYOUT], [$('coreBlur'), ['blur', 'qblur']], 
 const clip = $('clip'), music = $('music');
 const short = name => name.length > 22 ? name.slice(0, 20) + '…' : name;
 let source = 'video';
-{
-  const el = document.createElement('div');
-  el.className = 'ctl';
-  el.innerHTML = `<label>image<b id="clipName">redhook-fireworks.mp4</b></label><div class="switch" id="source">
-    <button data-v="video">video</button><button data-v="camera">camera</button></div>`;
-  $('coreMedia').prepend(el);
-  el.querySelector('.switch').onclick = e => e.target.dataset.v && setSource(e.target.dataset.v);
-}
+$('source').onclick = e => e.target.dataset.v && setSource(e.target.dataset.v);
 function setSource(v) {
   source = v;
   document.body.classList.toggle('src-video', v === 'video');
@@ -1157,14 +1192,25 @@ function loadMusic(file) {
   if (music.src.startsWith('blob:')) URL.revokeObjectURL(music.src);
   music.src = URL.createObjectURL(file);
   $('musicName').textContent = short(file.name);
-  $('hint').textContent = running ? '' : 'music loaded. it plays when you press play.';
-  set('music', 'on');
+  set('music', 'on');                                         // loading is a click or a drop: it may start playing
 }
-function syncMusic() {
+function syncMusic() {   // play / pause is the music's own: it runs whether or not the instrument does
   music.volume = S.musicLevel;
-  if (running && S.music === 'on' && music.src) music.play().catch(() => {}); else music.pause();
+  if (S.music === 'on' && music.src) music.play().catch(() => {}); else music.pause();
 }
-$('coreMedia').querySelectorAll('.ctl > label').forEach(l => l.textContent === 'music' && l.insertAdjacentHTML('beforeend', '<b id="musicName">none</b>'));
+ui.music = () => { const b = $('bMusicPlay'), on = S.music === 'on' && !!music.src;
+  b.disabled = !music.src; b.classList.toggle('on', on); b.setAttribute('aria-label', on ? 'pause music' : 'play music'); };
+ui.musicLevel = () => { $('c_musicLevel').value = S.musicLevel; $('musicLevelOut').textContent = Math.round(S.musicLevel * 100) + '%'; };
+$('bMusicPlay').onclick = () => set('music', S.music === 'on' ? 'off' : 'on');
+$('c_musicLevel').oninput = e => set('musicLevel', +e.target.value);
+// each zone takes a drop of its own kind (a drop anywhere else still loads by type)
+for (const z of [$('bVideo'), $('bMusic')]) {
+  z.addEventListener('dragenter', e => { e.preventDefault(); z.classList.add('over'); });
+  z.addEventListener('dragover', e => { e.preventDefault(); z.classList.add('over'); });
+  z.addEventListener('dragleave', () => z.classList.remove('over'));
+  z.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); z.classList.remove('over');
+    const f = e.dataTransfer.files[0]; if (f) (z.dataset.kind === 'audio' ? loadMusic : loadClip)(f); });
+}
 $('bVideo2').onclick = () => $('fVideo').click();
 $('bMusic2').onclick = () => $('fMusic').click();
 // once a file is loaded (by either button or a drop), the first-screen button names it

@@ -44,13 +44,13 @@ Esc or a click outside closes it.
 - **theremin**: pitch hand, range, waveform, glide, lowpass, vibrato, output, plus play/stop, preset export/import and the skin
 - **blur**: Quantum Blur on/off and strength
 - **echo**: Retrocausal Echo
-- **media**: image source (video or camera), load video, music, load music
+- **media**: two drop zones. Video (drop or click to load; switch video / webcam) and audio (drop or click to load; play / pause, volume)
 - **info**: how to play, what the effects do, and what is and isn't quantum here
 
 | control | what it does | default |
 |---|---|---|
-| image | what you play over: a video (default: `assets/redhook-fireworks.mp4`; **load video** or drop a file for your own), or the camera. Hands are always tracked from the camera | video |
-| music | background music (**load music** or drop an audio file); loops, plays while the instrument runs, goes straight to the speakers rather than through the scope | on |
+| image | what you play over: a video (default: `assets/redhook-fireworks.mp4`; drop a file on the video zone, or click it, for your own), or the webcam. Hands are always tracked from the camera | video |
+| music | background music (drop an audio file on the audio zone, or click it); starts when loaded, loops, play / pause is its own (independent of the instrument), goes straight to the speakers rather than through the scope | off |
 | music level | music volume | 60% |
 | pitch hand | which of your hands plays pitch; the other plays volume | left |
 | low note / high note | pitch at the left and right edges of the mapped area | c3 / c6 |
