@@ -65,6 +65,13 @@
   .stage .void canvas,.portal canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   .stage .void .peek{opacity:.8;filter:blur(9px) saturate(1.6);inset:-24px;width:calc(100% + 48px);height:calc(100% + 48px)}   /* oversized so the blur never darkens the edges */   /* the video in the frame: a little dimmer and softer than the live view */
   .stage .void .peek.glow{opacity:.28;filter:blur(24px);mix-blend-mode:screen}   /* its bloom */
+  .stage .void{pointer-events:auto;cursor:pointer}   /* the whole frame is a play button */
+  body.entering .stage .void,body.running .stage .void{pointer-events:none}
+  .stage .hand-l,.stage .hand-r{transform-box:view-box}
+  .stage.flick .hand-l{animation:stirL .55s cubic-bezier(.3,0,.2,1)}
+  .stage.flick .hand-r{animation:stirR .55s cubic-bezier(.3,0,.2,1) 40ms}
+  @keyframes stirL{35%{transform:translate(8px,-2px)}70%{transform:translate(-2px,0)}}
+  @keyframes stirR{35%{transform:translate(-2px,-9px)}70%{transform:translate(0,2px)}}
   .stage .void i{position:absolute;inset:-50%;background-image:var(--grain-tile);opacity:.07;animation:grain .6s steps(6) infinite}
   @media (prefers-reduced-motion:reduce){.stage .void i{animation:none}}
   .stage .frame{fill:none;stroke:rgba(255,255,255,.13);stroke-width:1;vector-effect:non-scaling-stroke}
@@ -119,7 +126,7 @@
     display:flex;flex-direction:column;gap:8px}
   .go{width:100%;font:11px var(--sans);letter-spacing:.14em;
     color:#000;background:#fff;border:0;border-radius:var(--r-key);padding:12px 26px;cursor:pointer;transition:background .15s}
-  .go:hover{background:var(--win-accent)}
+  .go:hover,.go.lit{background:var(--win-accent)}   /* lit: the pointer is over the frame */
   .go:focus-visible{outline:2px solid var(--win-accent);outline-offset:3px}
   .go[hidden],.go[hidden] + .loads{display:none}
   /* under play: load your own video or music (stroke buttons, upload icon) */
@@ -560,6 +567,7 @@ async function start() {
   $('bStart').textContent = 'stop';
   $('bStart').disabled = true;
   $('bGo').hidden = true;
+  $('bGo').classList.remove('lit');
   enter();
   try {
     if (!window.isSecureContext) throw Object.assign(new Error(), { name:'Insecure' });
@@ -896,15 +904,15 @@ const TIPS = new Set([4, 8, 12, 16, 20]);
   const hand = (pts, d) => { const bones = BONES.map(([a, b]) => `M${pts[a]}L${pts[b]}`).join('');
     return `<g class="in" style="--d:${d}s"><path class="halo" d="${bones}"/><path class="bones" d="${bones}"/>`   // a soft dark halo keeps them legible over a bright video
     + `<g class="joints">${pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${TIPS.has(i) ? 3.4 : 2.2}"/>`).join('')}</g></g>`; };
-  const knockout = pts => `<path d="${BONES.map(([a, b]) => `M${pts[a]}L${pts[b]}`).join('')}" stroke="#000" stroke-width="7" stroke-linecap="round"/>`
-    + pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${TIPS.has(i) ? 7 : 6}" fill="#000"/>`).join('');
+  const knockout = (pts, side) => `<g class="hand-${side}"><path d="${BONES.map(([a, b]) => `M${pts[a]}L${pts[b]}`).join('')}" stroke="#000" stroke-width="7" stroke-linecap="round"/>`
+    + pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${TIPS.has(i) ? 7 : 6}" fill="#000"/>`).join('') + '</g>';
   $('stage').innerHTML = `<div class="void in slow" style="--d:.35s"><canvas class="peek"></canvas><canvas class="peek glow"></canvas><i></i></div><svg viewBox="0 0 600 470"><defs><linearGradient id="fade"><stop offset="0" stop-color="#fff" stop-opacity="0"/>
     <stop id="fadeIn" offset=".1" stop-color="#fff"/><stop id="fadeOut" offset=".9" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
     <mask id="ends" maskUnits="userSpaceOnUse" x="-5000" y="0" width="10000" height="470"><rect id="waveSpan" width="600" height="470" fill="url(#fade)"/></mask>
-    <mask id="under" maskUnits="userSpaceOnUse" x="-5000" y="0" width="10000" height="470"><rect x="-5000" width="10000" height="470" fill="#fff"/>${[L, R].map(knockout).join('')}</mask></defs>
+    <mask id="under" maskUnits="userSpaceOnUse" x="-5000" y="0" width="10000" height="470"><rect x="-5000" width="10000" height="470" fill="#fff"/>${knockout(L, 'l')}${knockout(R, 'r')}</mask></defs>
     <text class="title in" style="--d:.25s" x="300" y="${(-14 - LIFT) / 2.4}" transform="scale(1 2.4)" textLength="236" lengthAdjust="spacing">THEREMIN</text>
     <rect class="frame in slow" style="--d:.35s" x="182" y="${6 - LIFT}" width="236" height="452"/>
-    <g><g mask="url(#ends)"><g mask="url(#under)"><path class="wave" id="wave"/></g></g></g>${hand(L, .6)}${hand(R, .72)}</svg>`;
+    <g><g mask="url(#ends)"><g mask="url(#under)"><path class="wave" id="wave"/></g></g></g><g class="hand-l">${hand(L, .6)}</g><g class="hand-r">${hand(R, .72)}</g></svg>`;
 }
 
 // the signal line runs from just short of the left directions to just short of the right ones
@@ -921,15 +929,16 @@ function layoutWave() {
 }
 // the line itself: a steady sine (period 120 units, ±2.5), plus, on load, one warp that travels along it.
 // It starts one period early and runs one late, so the CSS drift (one period) never shows an end.
-function drawWave(front = null, t = 0, upTo = Infinity) {
+function drawWave(front = null, t = 0, upTo = Infinity, amp = 1, win = null) {   // win: [a, b] confines the burst, soft-edged
   if (!waveX) return;
   const [x0, x1] = waveX, from = Math.floor(x0 / 120) * 120 - 120;
   let d = '';
   for (let x = from; x <= Math.min(x1 + 120, upTo); x += 3) {
     let y = -2.5 * Math.sin(Math.PI * x / 60);
     if (front !== null) {                                                       // a burst centred on the front, gone either side
-      const g = Math.exp(-(((x - front) / 85) ** 2));
-      if (g > .002) y += g * (24 * Math.sin(x * .05 - t * 14) + 12 * Math.sin(x * .13 + t * 29) + 6 * Math.sin(x * .31 - t * 47));
+      let g = Math.exp(-(((x - front) / 85) ** 2));
+      if (win) g *= Math.max(0, Math.min(1, (x - win[0]) / 20, (win[1] - x) / 20));
+      if (g > .002) y += amp * g * (24 * Math.sin(x * .05 - t * 14) + 12 * Math.sin(x * .13 + t * 29) + 6 * Math.sin(x * .31 - t * 47));
     }
     d += (d ? 'L' : 'M') + x + ' ' + (233 + y).toFixed(1);
   }
@@ -955,6 +964,24 @@ const warp = matchMedia('(prefers-reduced-motion: reduce)').matches ? null : (()
   const step = now => { if (redraw(now) || now - t0 < START) requestAnimationFrame(step); else done = true; };
   requestAnimationFrame(step);
   return { running: () => !done, redraw };
+})();
+// hovering the frame or play: a quick flick. The warp runs from one hand to the other, the hands stir (pitch hand sideways, volume hand up)
+const flick = (() => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const DUR = 460, A = 170, B = 430;                                    // window: from inside the left hand to inside the right (stage units)
+  let t0 = 0, on = false;
+  const step = now => {
+    const p = (now - t0) / DUR;
+    if (p >= 1 || !waveX) { on = false; drawWave(); return; }
+    const e = p < .5 ? 2 * p * p : 1 - (2 - 2 * p) ** 2 / 2;                 // ease in-out
+    drawWave(A + 25 + e * (B - A - 50), (now - t0) / 1000, Infinity, 1.15, [A, B]);   // the burst's centre travels hand to hand
+    requestAnimationFrame(step);
+  };
+  return () => {
+    if (on || warp?.running() || document.body.classList.contains('entering')) return;
+    on = true; t0 = performance.now(); requestAnimationFrame(step);
+    const st = $('stage'); st.classList.remove('flick'); void st.offsetWidth; st.classList.add('flick');
+  };
 })();
 addEventListener('resize', layoutWave);
 document.fonts?.ready.then(layoutWave);
@@ -1209,6 +1236,11 @@ $('fImport').onchange = async e => {
 
 $('bStart').onclick = () => running || audio ? stop() : start();
 $('bGo').onclick = () => audio || start();
+// the frame plays too, and lights the play button while the pointer is over it
+$('stage').addEventListener('click', e => e.target.closest('.void') && !$('bGo').hidden && $('bGo').click());
+$('stage').addEventListener('pointerover', e => { const v = !!e.target.closest('.void'); if (v && !$('bGo').classList.contains('lit') && !e.relatedTarget?.closest?.('.void')) flick(); $('bGo').classList.toggle('lit', v); });
+$('bGo').addEventListener('pointerenter', () => flick());
+$('stage').addEventListener('pointerout', e => e.target.closest('.void') && !e.relatedTarget?.closest?.('.void') && $('bGo').classList.remove('lit'));
 window.TH1 = { audio:null, settings:S };
 </script>
 </body>
