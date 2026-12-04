@@ -200,10 +200,13 @@
   .info p{margin:0 0 5px;font-size:11px;line-height:1.45;color:var(--ink-2)}
   .info p:last-child{margin-bottom:0}
   .info b{font-weight:500;color:var(--ink)}
-  .info h4{margin:8px 0 2px;font:500 10px var(--sans);color:var(--ink-3);letter-spacing:.04em}
-  .info .keys{list-style:none;margin:0;padding:0}
-  .info .keys li{display:grid;grid-template-columns:52% 1fr;gap:8px;padding:1px 0;font-size:11.5px;line-height:1.35;color:var(--ink)}
-  .info .keys span{color:var(--ink-2)}
+  .info .keys{width:100%;border-collapse:collapse;margin-top:4px;font-size:11.5px;line-height:1.35}
+  .info .keys th,.info .keys td{padding:1.5px 0;text-align:left;vertical-align:top;border-bottom:var(--hair) solid var(--rule)}
+  .info .keys td:first-child{width:52%;padding-right:8px;color:var(--ink-2)}
+  .info .keys td:last-child{color:var(--ink)}
+  .info .keys thead th{font:500 9.5px var(--sans);color:var(--ink-3);letter-spacing:.06em;padding-top:0}
+  .info .keys .grp th{padding-top:6px;font:500 11.5px var(--sans);color:var(--ink);letter-spacing:.02em}
+  .info .keys tr:last-child td{border-bottom:0}
   .info .credit{margin-top:8px;font-size:10px;color:var(--ink-3)}
   .panel-blur{--w:380px}.panel-blur .core{grid-template-columns:1fr}
   .panel-blur .note{padding:10px var(--gutter) 14px;font-size:10px;line-height:1.6;color:var(--ink-3)}
@@ -307,23 +310,20 @@
   <div class="info">
     <section><h3>play</h3>
       <p>Press play, then raise both hands.</p>
-      <h4 id="infoPitch">pitch hand · right</h4>
-      <ul class="keys">
-        <li><span>move sideways</span>change the note</li>
-        <li><span>open thumb + index</span>vibrato</li>
-      </ul>
-      <h4 id="infoVol">volume hand · left</h4>
-      <ul class="keys">
-        <li><span>raise / lower</span>louder / softer</li>
-        <li><span>pinch thumb + index</span>octave up</li>
-        <li><span>pinch thumb + middle</span>octave down</li>
-      </ul>
-      <h4>effects, live</h4>
-      <ul class="keys">
-        <li><span>pinch thumb + ring</span>echo on / off</li>
-        <li><span>pinch thumb + pinky</span>blur on / off</li>
-        <li><span>hands apart / together</span>more / less echo drift</li>
-      </ul></section>
+      <table class="keys">
+        <thead><tr><th>gesture</th><th>does</th></tr></thead>
+        <tbody><tr class="grp"><th colspan="2" id="infoPitch">pitch hand · right</th></tr>
+        <tr><td>move sideways</td><td>change the note</td></tr>
+        <tr><td>open thumb + index</td><td>vibrato</td></tr>
+        <tr class="grp"><th colspan="2" id="infoVol">volume hand · left</th></tr>
+        <tr><td>raise / lower</td><td>louder / softer</td></tr>
+        <tr><td>pinch thumb + index</td><td>octave up</td></tr>
+        <tr><td>pinch thumb + middle</td><td>octave down</td></tr>
+        <tr><td>pinch thumb + ring</td><td>echo on / off</td></tr>
+        <tr><td>pinch thumb + pinky</td><td>blur on / off</td></tr>
+        <tr class="grp"><th colspan="2">both hands</th></tr>
+        <tr><td>apart / together</td><td>more / less echo drift</td></tr></tbody>
+      </table></section>
     <section><h3>effects</h3>
       <p><b>Quantum Blur</b> encodes the image as a 17-qubit state and rotates each qubit; the sound sets how far.
         Louder means stronger, higher means wider, the waveform picks the rotation axis.</p>
